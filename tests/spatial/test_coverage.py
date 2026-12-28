@@ -1,0 +1,126 @@
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+import re
+from uuid import uuid4
+
+import pytest
+from psycopg import sql
+
+from onto_query.ontology.types import AreaMetricSpec
+from onto_query.spatial.coverage import COVERAGE_SQL, materialize_coverage
+from postgis_helper import connect_postgis
+
+
+ROOT = Path(__file__).resolve().parents[2]
+AS_OF = date(2026, 6, 30)
+VALID_SQUARE = (
+    "POLYGON((120 30,120.01 30,120.01 30.01,120 30.01,120 30))"
+)
+
+
+@pytest.fixture
+def postgis_schema():
+    conn = connect_postgis()
+    schema_name = f"onto_query_test_{uuid4().hex}"
+    identifier = sql.Identifier(schema_name)
+    try:
+        conn.execute(sql.SQL("CREATE SCHEMA {}").format(identifier))
+        conn.execute(sql.SQL("SET search_path TO {}, public").format(identifier))
+        conn.execute((ROOT / "src/onto_query/spatial/schema.sql").read_text(encoding="utf-8"))
+        conn.execute((ROOT / "tests/fixtures/postgis/seed.sql").read_text(encoding="utf-8"))
+        conn.commit()
+        yield conn
+    finally:
+        conn.rollback()
+        conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(identifier))
+        conn.commit()
+        schema_remains = conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = %s)",
+            (schema_name,),
+        ).fetchone()[0]
+        conn.close()
+        assert not schema_remains, "disposable PostGIS schema was not dropped"
+
+
+def area_spec() -> AreaMetricSpec:
+    return AreaMetricSpec(
+        version="coverage-v1",
+        geometry_version="geometry-v1",
+        cloud_max=20,
+        off_nadir_max=30,
+        time_window={"start": "2026-01-01", "end": "2026-12-31"},
+        required_quality={"good"},
+        product_levels={"L2"},
+        area_method="geography",
+        grid_size_m=0.01,
+        sliver_threshold_m2=10,
+        rounding=6,
+    )
+
+
+def test_materializes_only_eligible_coverage_in_km2(postgis_schema) -> None:
+    conn = postgis_schema
+
+    snapshot = materialize_coverage(conn, area_spec(), AS_OF)
+
+    assert snapshot.snapshot_id
+    assert snapshot.geometry_version == "geometry-v1"
+    assert snapshot.as_of == AS_OF
+    assert snapshot.comm_area_km2 == pytest.approx(1.068, abs=0.01)
+    assert snapshot.pub_area_km2 == pytest.approx(snapshot.comm_area_km2)
+    assert snapshot.overlap_area_km2 == pytest.approx(snapshot.comm_area_km2)
+    assert snapshot.total_area_km2 == pytest.approx(snapshot.comm_area_km2)
+    assert snapshot.total_area_km2 < 2.0, "cloud=80 scene polluted the effective union"
+    assert (
+        snapshot.comm_area_km2
+        + snapshot.pub_area_km2
+        - snapshot.overlap_area_km2
+        == pytest.approx(snapshot.total_area_km2, abs=1e-9)
+    )
+
+    geom_srid, equals_valid_square = conn.execute(
+        """
+        SELECT ST_SRID(%s::geometry),
+               ST_Equals(%s::geometry, ST_GeomFromText(%s, 4490))
+        """,
+        (snapshot.geom, snapshot.geom, VALID_SQUARE),
+    ).fetchone()
+    assert geom_srid == 4490
+    assert equals_valid_square
+
+    metadata = conn.execute(
+        """
+        SELECT spec_version, geometry_version, as_of, grid_size_m
+        FROM coverage_snapshot
+        WHERE snapshot_id = %s
+        """,
+        (snapshot.snapshot_id,),
+    ).fetchone()
+    assert metadata == ("coverage-v1", "geometry-v1", AS_OF, Decimal("0.01"))
+
+
+def test_coverage_sql_preserves_order_and_uses_geography_area() -> None:
+    area_arguments = re.findall(r"ST_Area\(([^)]*)\)", COVERAGE_SQL)
+
+    assert len(area_arguments) == 4
+    assert all(argument == "geom::geography" for argument in area_arguments)
+    assert "ST_Area(geometry)" not in COVERAGE_SQL
+
+    make_valid = COVERAGE_SQL.index("ST_MakeValid(geom)")
+    quality_filter = COVERAGE_SQL.index("AND cloud <=")
+    union = COVERAGE_SQL.index("ST_Union(geom ORDER BY scene_id)")
+    clip = COVERAGE_SQL.index("ST_Intersection(comm_union.geom")
+    area = COVERAGE_SQL.index("ST_Area(geom::geography)")
+    assert make_valid < quality_filter < union < clip < area
+
+
+def test_albers_fails_fast_before_using_connection() -> None:
+    class ConnectionMustNotBeUsed:
+        def execute(self, *args, **kwargs):
+            raise AssertionError("connection used before area_method validation")
+
+    spec = area_spec().model_copy(update={"area_method": "albers"})
+
+    with pytest.raises(NotImplementedError, match="projection/SRID"):
+        materialize_coverage(ConnectionMustNotBeUsed(), spec, AS_OF)
