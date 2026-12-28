@@ -137,15 +137,20 @@ RETURNING
 """
 
 
-def materialize_coverage(
-    conn: Connection, spec: AreaMetricSpec, as_of: date
-) -> CoverageSnapshot:
+def validate_executable_spec(spec: AreaMetricSpec) -> None:
+    """Reject unimplemented M0 execution semantics before any database I/O."""
     if spec.grid_size_m != 0:
         raise ValueError("grid_size_m must be 0 in M0; nonzero grids are not implemented")
     if spec.area_method != "geography":
         raise NotImplementedError(
             "area_method='albers' is not executable until projection/SRID parameters are defined"
         )
+
+
+def materialize_coverage(
+    conn: Connection, spec: AreaMetricSpec, as_of: date
+) -> CoverageSnapshot:
+    validate_executable_spec(spec)
 
     snapshot_id = coverage_snapshot_id(spec, as_of)
     row = conn.execute(

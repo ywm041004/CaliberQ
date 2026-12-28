@@ -67,6 +67,8 @@ def assert_read_only_select(sql: str, max_limit: int = 1000) -> exp.Select:
             raise ValueError("SELECT INTO is not allowed")
         if isinstance(node, _FORBIDDEN_NODE_TYPES):
             raise ValueError(f"Forbidden SQL operation: {type(node).__name__}")
+        if isinstance(node, exp.Operator):
+            raise ValueError("PostgreSQL OPERATOR() syntax is not allowed")
         if isinstance(node, (exp.Binary, exp.Unary)):
             continue
         if isinstance(node, exp.Cast):

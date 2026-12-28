@@ -3,7 +3,7 @@
 from onto_query.attribution.compare import compare_snapshots
 from onto_query.semantic.query import MetricResult, QueryContext, SemanticQuery
 from onto_query.semantic.registry import ClarifyRequired, Meaning, UnknownTerm
-from onto_query.spatial.coverage import materialize_coverage
+from onto_query.spatial.coverage import materialize_coverage, validate_executable_spec
 
 
 def _selected_meaning(query: SemanticQuery, context: QueryContext) -> Meaning:
@@ -33,10 +33,7 @@ def execute_metric_query(query: SemanticQuery, context: QueryContext) -> MetricR
     meaning = _selected_meaning(query, context)
     if meaning.binding is None:
         raise ValueError("Meaning has no approved metric binding")
-    if context.spec.area_method != "geography":
-        raise NotImplementedError(
-            "area_method='albers' is not executable until projection/SRID parameters are defined"
-        )
+    validate_executable_spec(context.spec)
     if meaning.binding.operation == "materialize_coverage":
         snapshot = materialize_coverage(context.conn, context.spec, query.as_of)
         return MetricResult(meaning_iri=meaning.iri, snapshot=snapshot)
@@ -48,6 +45,7 @@ def execute_metric_query(query: SemanticQuery, context: QueryContext) -> MetricR
             if context.previous_spec is not None
             else context.spec
         )
+        validate_executable_spec(previous_spec)
         previous = materialize_coverage(
             context.conn, previous_spec, query.previous_as_of
         )

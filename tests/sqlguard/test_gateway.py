@@ -1,4 +1,5 @@
 import pytest
+from sqlglot import exp, parse
 from sqlglot.expressions import Select
 
 from onto_query.sqlguard.gateway import assert_read_only_select
@@ -112,5 +113,36 @@ def test_rejects_functions_outside_explicit_read_only_allowlist(sql: str) -> Non
 )
 def test_allows_explicit_math_and_postgis_read_only_functions(sql: str) -> None:
     statement = assert_read_only_select(sql)
+
+    assert isinstance(statement, Select)
+
+
+@pytest.mark.parametrize(
+    ("sql", "operator_path"),
+    [
+        ("SELECT 1 OPERATOR(public.+) 2 LIMIT 1", "public.+"),
+        (
+            "SELECT 1 OPERATOR(public.illegitimate) 2 LIMIT 1",
+            "public.illegitimate",
+        ),
+        ("SELECT 1 OPERATOR(pg_catalog.+) 2 LIMIT 1", "pg_catalog.+"),
+    ],
+)
+def test_rejects_postgres_operator_function_paths_after_ast_parse(
+    sql: str, operator_path: str
+) -> None:
+    parsed = parse(sql, read="postgres")
+    operator_nodes = [
+        node for node in parsed[0].walk() if isinstance(node, exp.Operator)
+    ]
+    assert len(operator_nodes) == 1
+    assert operator_nodes[0].args["operator"] == operator_path
+
+    with pytest.raises(ValueError, match="OPERATOR"):
+        assert_read_only_select(sql)
+
+
+def test_allows_plain_arithmetic_operators() -> None:
+    statement = assert_read_only_select("SELECT -1 + 2 * 3 - 4 / 2 LIMIT 1")
 
     assert isinstance(statement, Select)

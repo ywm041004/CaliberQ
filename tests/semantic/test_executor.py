@@ -6,6 +6,7 @@ import pytest
 from psycopg import sql
 from pydantic import ValidationError
 
+import onto_query.semantic.executor as semantic_executor
 from onto_query.attribution.compare import DELTAS_SQL, LOSS_GEOM_SQL
 from onto_query.ontology.types import AreaMetricSpec
 from onto_query.semantic.executor import execute_metric_query
@@ -353,6 +354,44 @@ def test_comparison_rejects_previous_date_after_current_date_before_io() -> None
             previous_as_of=AS_OF,
             selected_meaning_iri="urn:onto-query:coverage-comparison",
         )
+
+
+def _connection_used(*args, **kwargs):
+    raise RuntimeError("CONNECTION_USED")
+
+
+def test_current_nonzero_grid_is_rejected_before_any_materialization(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        semantic_executor, "materialize_coverage", _connection_used
+    )
+    context = QueryContext(
+        conn=ConnectionMustNotBeUsed(),
+        spec=area_spec().model_copy(update={"grid_size_m": 0.01}),
+        previous_spec=area_spec(),
+        registry=DEFAULT_REGISTRY,
+    )
+
+    with pytest.raises(ValueError, match="grid_size_m"):
+        execute_metric_query(selected_comparison_query(), context)
+
+
+def test_previous_nonzero_grid_is_rejected_before_any_materialization(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        semantic_executor, "materialize_coverage", _connection_used
+    )
+    context = QueryContext(
+        conn=ConnectionMustNotBeUsed(),
+        spec=area_spec(),
+        previous_spec=area_spec().model_copy(update={"grid_size_m": 0.01}),
+        registry=DEFAULT_REGISTRY,
+    )
+
+    with pytest.raises(ValueError, match="grid_size_m"):
+        execute_metric_query(selected_comparison_query(), context)
 
 
 def test_clarified_coverage_executes_against_disposable_postgis(postgis_schema) -> None:
