@@ -24,17 +24,19 @@ _CHINESE_UNIT_NUMBER_RE = re.compile(
     rf"(?P<value>{_CHINESE_NUMERIC})\s*(?P<unit>{_CHINESE_AREA_UNIT})",
     re.IGNORECASE,
 )
+_OPENING_BOUNDARY_CHARS = " \t\r\n，。！？!?；;,.：:（(【[《<「『〔〖{“‘\"'"
+_TERMINAL_BOUNDARY_CHARS = " \t\r\n，。！？!?；;,.：:）)】]》>」』〕〗}”’\"'"
 _CHINESE_CONTEXT_NUMBER_RE = re.compile(
     rf"(?P<prefix>合计|共计|达到|超过|大于|小于|为|是|有|约)\s*"
     rf"(?P<value>{_CHINESE_NUMERIC})"
     rf"(?P<suffix>明显不合理|不合理|不正确|不准确|不可靠|偏高|偏低|过高|过低|过大|过小)?"
-    rf"(?=$|[\s，。！？!?；;,.])"
+    rf"(?=$|[{re.escape(_TERMINAL_BOUNDARY_CHARS)}])"
 )
 _CHINESE_STANDALONE_NUMBER_RE = re.compile(
-    rf"(?:^|(?<=[\s，。！？!?；;,.：:（(]))"
+    rf"(?:^|(?<=[{re.escape(_OPENING_BOUNDARY_CHARS)}]))"
     rf"(?P<value>{_CHINESE_NUMERIC})"
     rf"(?P<suffix>明显不合理|不合理|不正确|不准确|不可靠|偏高|偏低|过高|过低|过大|过小)?"
-    rf"(?=$|[\s，。！？!?；;,.])"
+    rf"(?=$|[{re.escape(_TERMINAL_BOUNDARY_CHARS)}])"
 )
 _SENTENCE_RE = re.compile(
     r"[^。！？!?；;\n]+?(?:[。！？!?；;]+[ \t]*|\.(?=\s|$)[ \t]*|\n+|$)"

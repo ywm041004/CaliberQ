@@ -315,3 +315,35 @@ def test_numeric_checker_checks_standalone_chinese_number_at_sentence_boundary(
     assert result.text == ""
     assert len(result.violations) == 1
     assert result.violations[0].value == Decimal("999")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "（九百九十九）。",
+        "合计九百九十九：",
+        "“九百九十九”。",
+        "【九百九十九】。",
+    ],
+)
+def test_numeric_checker_rejects_numbers_before_terminal_punctuation(
+    text: str,
+) -> None:
+    result = NumericChecker().check(text, NumericEvidence(values=[Decimal("70")]))
+
+    assert result.text == ""
+    assert len(result.violations) == 1
+    assert result.violations[0].value == Decimal("999")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["（七十）。", "合计七十：", "“七十”。", "【七十】。"],
+)
+def test_numeric_checker_retains_sourced_numbers_before_terminal_punctuation(
+    text: str,
+) -> None:
+    result = NumericChecker().check(text, NumericEvidence(values=[Decimal("70")]))
+
+    assert result.text == text
+    assert result.violations == ()
