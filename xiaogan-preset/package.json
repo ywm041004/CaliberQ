@@ -1,0 +1,26 @@
+{
+  "name": "@local/dsh-xiaogan-preset",
+  "version": "1.0.0",
+  "private": true,
+  "description": "小感模式：为 DeepSeek Harness 的新建对话加入一个具备完整工作能力的「小感」Agent 预设。",
+  "type": "module",
+  "exports": {
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.5"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

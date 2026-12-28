@@ -1,0 +1,42 @@
+# Isolated worktrees and Superpowers runtime state
+.worktrees/
+.superpowers/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Local tools and IDE
+.tools/
+.vscode/
+.idea/
+
+# Secrets and local configuration — never commit credentials
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Runtime/test artifacts
+*.log
+tmp/
+temp/
+.coverage
+coverage.xml
+junit*.xml
+
+# OS
+Thumbs.db
+.DS_Store

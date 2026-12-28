@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Xiaogan preset",
+    "description": "Adds 小感 to the new-conversation mode picker. It gives the agent the full Standard toolset (files, terminal, web, subagents, and documents) with its own 小感 persona. It does not change the current default mode."
+  }
+}
