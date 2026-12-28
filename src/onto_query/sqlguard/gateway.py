@@ -15,38 +15,32 @@ _FORBIDDEN_NODE_TYPES = (
     exp.Merge,
     exp.Lock,
 )
-_FORBIDDEN_FUNCTION_NAMES = {
-    "nextval",
-    "setval",
-    "set_config",
-    "pg_sleep",
-    "pg_cancel_backend",
-    "pg_terminate_backend",
-    "pg_reload_conf",
-    "pg_rotate_logfile",
-    "pg_create_restore_point",
-    "pg_switch_wal",
-    "pg_wal_replay_pause",
-    "pg_wal_replay_resume",
-    "pg_promote",
-    "pg_notify",
-    "pg_read_file",
-    "pg_read_binary_file",
-    "pg_stat_file",
-    "pg_ls_dir",
-    "pg_ls_logdir",
-    "pg_ls_waldir",
-    "pg_ls_archive_statusdir",
-    "pg_ls_tmpdir",
-    "pg_import_system_collations",
-}
-_FORBIDDEN_FUNCTION_PREFIXES = (
-    "dblink",
-    "postgres_fdw",
-    "lo_",
-    "pg_advisory_",
-    "pg_replication_",
-    "pg_logical_",
+# M0 has no catalog-validation entry point. Only these known built-in,
+# read-only functions are accepted; every custom or schema-qualified call is
+# rejected instead of relying on database privileges or a denylist.
+_ALLOWED_FUNCTION_NAMES = frozenset(
+    {
+        "abs",
+        "coalesce",
+        "count",
+        "date_trunc",
+        "round",
+        "sum",
+        "st_area",
+        "st_asewkt",
+        "st_collectionextract",
+        "st_difference",
+        "st_dump",
+        "st_equals",
+        "st_geomfromewkt",
+        "st_geomfromtext",
+        "st_intersection",
+        "st_isempty",
+        "st_makevalid",
+        "st_setsrid",
+        "st_srid",
+        "st_union",
+    }
 )
 
 
@@ -73,12 +67,23 @@ def assert_read_only_select(sql: str, max_limit: int = 1000) -> exp.Select:
             raise ValueError("SELECT INTO is not allowed")
         if isinstance(node, _FORBIDDEN_NODE_TYPES):
             raise ValueError(f"Forbidden SQL operation: {type(node).__name__}")
+        if isinstance(node, (exp.Binary, exp.Unary)):
+            continue
+        if isinstance(node, exp.Cast):
+            cast_target = node.to.sql().lower()
+            if cast_target not in {"geography", "geometry"}:
+                raise ValueError(f"SQL cast target is not allowlisted: {cast_target}")
+            continue
         if isinstance(node, exp.Func):
-            function_name = node.name.lower()
-            if function_name in _FORBIDDEN_FUNCTION_NAMES or function_name.startswith(
-                _FORBIDDEN_FUNCTION_PREFIXES
-            ):
-                raise ValueError(f"Forbidden SQL function: {function_name}")
+            function_name = (
+                node.name.lower()
+                if isinstance(node, exp.Anonymous)
+                else node.sql_name().lower()
+            )
+            if isinstance(node.parent, exp.Dot):
+                raise ValueError("Schema-qualified SQL functions are not allowed")
+            if function_name not in _ALLOWED_FUNCTION_NAMES:
+                raise ValueError(f"SQL function is not read-only allowlisted: {function_name}")
     if statement.args.get("limit") is None:
         raise ValueError("A top-level LIMIT is required")
     limit_expression = statement.args["limit"].expression

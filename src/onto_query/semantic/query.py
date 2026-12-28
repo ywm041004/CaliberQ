@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from onto_query.attribution.types import Comparison
 from onto_query.ontology.types import AreaMetricSpec
@@ -32,12 +32,21 @@ class SemanticQuery(BaseModel):
     previous_as_of: date | None = None
     selected_meaning_iri: str | None = Field(default=None, min_length=1)
 
+    @model_validator(mode="after")
+    def validate_chronology(self):
+        if self.previous_as_of is not None and self.previous_as_of > self.as_of:
+            raise ValueError("previous_as_of must be on or before as_of")
+        return self
+
 
 @dataclass(frozen=True)
 class QueryContext:
     conn: Connection = field(repr=False)
     spec: AreaMetricSpec
     registry: SemanticRegistry
+    # Approved history only; callers cannot inject it through SemanticQuery.
+    # None explicitly declares that the current spec is also the previous spec.
+    previous_spec: AreaMetricSpec | None = None
 
 
 @dataclass(frozen=True)

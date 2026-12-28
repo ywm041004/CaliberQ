@@ -1,5 +1,6 @@
 from datetime import date
 from pathlib import Path
+import re
 from uuid import uuid4
 
 import pytest
@@ -9,9 +10,11 @@ import onto_query.answer.coverage as answer_module
 import onto_query.semantic.executor as semantic_executor
 from onto_query.answer.coverage import answer_coverage_comparison
 from onto_query.check.reconcile import reconcile_four_values
+from onto_query.ontology.identity import canonical_spec_fingerprint
 from onto_query.ontology.types import AreaMetricSpec
 from onto_query.semantic.query import QueryContext, SemanticQuery
 from onto_query.semantic.registry import ClarifyRequired, DEFAULT_REGISTRY
+from onto_query.spatial.resources import schema_sql
 from tests.spatial.postgis_helper import connect_postgis
 
 
@@ -51,9 +54,7 @@ def postgis_schema():
     try:
         conn.execute(sql.SQL("CREATE SCHEMA {}").format(identifier))
         conn.execute(sql.SQL("SET search_path TO {}, public").format(identifier))
-        conn.execute(
-            (ROOT / "src/onto_query/spatial/schema.sql").read_text(encoding="utf-8")
-        )
+        conn.execute(schema_sql())
         conn.execute(
             (ROOT / "tests/fixtures/postgis/seed.sql").read_text(encoding="utf-8")
         )
@@ -75,11 +76,12 @@ def postgis_schema():
         conn.execute(
             """
             INSERT INTO coverage_attribution_evidence (
-                evidence_id, spec_version, geometry_version, previous_as_of, as_of,
+                evidence_id, spec_fingerprint, spec_version,
+                geometry_version, previous_as_of, as_of,
                 form, category, geom
             ) VALUES
             (
-                %(outside_id)s, %(spec_version)s, 'geometry-v1',
+                %(outside_id)s, %(spec_fingerprint)s, %(spec_version)s, 'geometry-v1',
                 %(previous_as_of)s, %(as_of)s,
                 'progress_gap', 'outside_window',
                 ST_GeomFromText(
@@ -88,7 +90,7 @@ def postgis_schema():
                 )
             ),
             (
-                %(unplanned_id)s, %(spec_version)s, 'geometry-v1',
+                %(unplanned_id)s, %(spec_fingerprint)s, %(spec_version)s, 'geometry-v1',
                 %(previous_as_of)s, %(as_of)s,
                 'progress_gap', 'unplanned',
                 ST_GeomFromText(
@@ -100,6 +102,7 @@ def postgis_schema():
             {
                 "outside_id": OUTSIDE_EVIDENCE_ID,
                 "unplanned_id": UNPLANNED_EVIDENCE_ID,
+                "spec_fingerprint": canonical_spec_fingerprint(area_spec()),
                 "spec_version": "coverage-v1",
                 "previous_as_of": PREVIOUS_AS_OF,
                 "as_of": AS_OF,
@@ -129,7 +132,7 @@ def area_spec() -> AreaMetricSpec:
         required_quality={"good"},
         product_levels={"L2"},
         area_method="geography",
-        grid_size_m=0.01,
+        grid_size_m=0,
         sliver_threshold_m2=10,
         rounding=6,
     )
@@ -268,10 +271,12 @@ def test_other_spec_evidence_cannot_change_buckets_residual_closure_or_ids(
     postgis_schema.execute(
         """
         INSERT INTO coverage_attribution_evidence (
-            evidence_id, spec_version, geometry_version, previous_as_of, as_of,
+            evidence_id, spec_fingerprint, spec_version,
+            geometry_version, previous_as_of, as_of,
             form, category, geom
         ) VALUES (
-            'evidence-other-spec', 'coverage-v2-decoy', 'geometry-v1',
+            'evidence-other-spec',
+            %(spec_fingerprint)s, 'coverage-v2-decoy', 'geometry-v1',
             %(previous_as_of)s, %(as_of)s, 'progress_gap', 'unplanned',
             ST_GeomFromText(
                 'POLYGON((120 30.01,120.02 30.01,120.02 30.02,120 30.02,120 30.01))',
@@ -279,7 +284,13 @@ def test_other_spec_evidence_cannot_change_buckets_residual_closure_or_ids(
             )
         )
         """,
-        {"previous_as_of": PREVIOUS_AS_OF, "as_of": AS_OF},
+        {
+            "previous_as_of": PREVIOUS_AS_OF,
+            "as_of": AS_OF,
+            "spec_fingerprint": canonical_spec_fingerprint(
+                area_spec().model_copy(update={"version": "coverage-v2-decoy"})
+            ),
+        },
     )
     context = QueryContext(
         conn=postgis_schema, spec=area_spec(), registry=DEFAULT_REGISTRY
@@ -295,6 +306,159 @@ def test_other_spec_evidence_cannot_change_buckets_residual_closure_or_ids(
         "原因已闭合" not in answer.conclusion,
         answer.evidence_ids,
     ) == ([], True, True, True, ())
+    assert answer.numeric_violations == ()
+
+
+def test_same_version_different_cloud_max_evidence_is_a_real_decoy(
+    postgis_schema,
+) -> None:
+    postgis_schema.execute("DELETE FROM coverage_attribution_evidence")
+    context = QueryContext(
+        conn=postgis_schema, spec=area_spec(), registry=DEFAULT_REGISTRY
+    )
+    baseline = answer_coverage_comparison(golden_query(), context)
+    previous_spec = area_spec().model_copy(update={"cloud_max": 5})
+    assert previous_spec.version == context.spec.version
+
+    postgis_schema.execute(
+        """
+        INSERT INTO coverage_attribution_evidence (
+            evidence_id, spec_fingerprint, spec_version,
+            geometry_version, previous_as_of, as_of,
+            form, category, geom
+        ) VALUES (
+            'evidence-same-version-cloud-decoy',
+            %(spec_fingerprint)s, 'coverage-v1', 'geometry-v1',
+            %(previous_as_of)s, %(as_of)s, 'progress_gap', 'unplanned',
+            ST_GeomFromText(
+                'POLYGON((120 30.01,120.01 30.01,120.01 30.02,120 30.02,120 30.01))',
+                4490
+            )
+        )
+        """,
+        {
+            "previous_as_of": PREVIOUS_AS_OF,
+            "as_of": AS_OF,
+            "spec_fingerprint": canonical_spec_fingerprint(previous_spec),
+        },
+    )
+
+    decoyed = answer_coverage_comparison(golden_query(), context)
+
+    assert [bucket.category for bucket in decoyed.reason_buckets] == [
+        bucket.category for bucket in baseline.reason_buckets
+    ]
+    assert decoyed.residual_km2 == pytest.approx(baseline.residual_km2)
+    assert ("原因已闭合" in decoyed.conclusion) == (
+        "原因已闭合" in baseline.conclusion
+    )
+    assert decoyed.evidence_ids == baseline.evidence_ids == ()
+
+
+def test_1001_evidence_rows_fail_closed_instead_of_silent_truncation(
+    postgis_schema,
+) -> None:
+    postgis_schema.execute("DELETE FROM coverage_attribution_evidence")
+    postgis_schema.execute(
+        """
+        INSERT INTO coverage_attribution_evidence (
+            evidence_id, spec_fingerprint, spec_version,
+            geometry_version, previous_as_of, as_of, form, category, geom
+        )
+        SELECT
+            'evidence-overflow-' || series,
+            %(spec_fingerprint)s, 'coverage-v1', 'geometry-v1',
+            %(previous_as_of)s, %(as_of)s, 'progress_gap', 'unplanned',
+            ST_GeomFromText(
+                'POLYGON((120 30.01,120.01 30.01,120.01 30.02,120 30.02,120 30.01))',
+                4490
+            )
+        FROM generate_series(1, 1001) AS series
+        """,
+        {
+            "spec_fingerprint": canonical_spec_fingerprint(area_spec()),
+            "previous_as_of": PREVIOUS_AS_OF,
+            "as_of": AS_OF,
+        },
+    )
+    context = QueryContext(
+        conn=postgis_schema, spec=area_spec(), registry=DEFAULT_REGISTRY
+    )
+
+    with pytest.raises(RuntimeError, match="1001.*truncat"):
+        answer_coverage_comparison(golden_query(), context)
+
+
+def test_answer_form_zero_uses_approved_previous_spec_with_nonzero_deltas(
+    postgis_schema,
+) -> None:
+    postgis_schema.execute(
+        """
+        INSERT INTO scene (
+            scene_id, scene_kind, acquired_on, cloud, off_nadir,
+            quality_flags, product_level, geometry_version, geom
+        ) VALUES (
+            'comm-cloud-15-previous-caliber-decoy', 'comm', DATE '2026-03-04',
+            15, 5, ARRAY['good'], 'L2', 'geometry-v1',
+            ST_GeomFromText(
+                'POLYGON((120 30.01,120.01 30.01,120.01 30.02,120 30.02,120 30.01))',
+                4490
+            )
+        )
+        """
+    )
+    previous_spec = area_spec().model_copy(update={"cloud_max": 5})
+    context = QueryContext(
+        conn=postgis_schema,
+        spec=area_spec(),
+        previous_spec=previous_spec,
+        registry=DEFAULT_REGISTRY,
+    )
+
+    result = semantic_executor.execute_metric_query(golden_query(), context)
+    answer = answer_coverage_comparison(golden_query(), context)
+
+    assert result.previous_snapshot is not None
+    assert result.previous_snapshot.spec_fingerprint == canonical_spec_fingerprint(
+        previous_spec
+    )
+    assert result.snapshot.spec_fingerprint == canonical_spec_fingerprint(context.spec)
+    assert result.previous_snapshot.snapshot_id != result.snapshot.snapshot_id
+    assert answer.comparison_form == "caliber_change"
+    assert answer.numeric_evidence is not None
+    raw_delta, aligned_delta, caliber_delta = answer.numeric_evidence.values[4:7]
+    assert aligned_delta > 0.5
+    assert caliber_delta > 0.5
+    assert raw_delta == pytest.approx(aligned_delta + caliber_delta)
+    assert answer.reason_buckets == ()
+    assert answer.residual_km2 is None
+    assert answer.conclusion is not None
+    assert "检测到口径或分母变化" in answer.conclusion
+
+
+def test_answer_uses_declared_rounding_for_evidence_and_rendering(
+    postgis_schema,
+) -> None:
+    spec = area_spec().model_copy(update={"rounding": 3})
+    postgis_schema.execute(
+        "UPDATE coverage_attribution_evidence SET spec_fingerprint = %s",
+        (canonical_spec_fingerprint(spec),),
+    )
+    context = QueryContext(
+        conn=postgis_schema, spec=spec, registry=DEFAULT_REGISTRY
+    )
+
+    answer = answer_coverage_comparison(golden_query(), context)
+
+    assert answer.numeric_evidence is not None
+    assert answer.numeric_evidence.round_precision == 3
+    assert answer.numeric_evidence.derived
+    assert all(
+        item.rule == "round" for item in answer.numeric_evidence.derived
+    )
+    assert answer.conclusion is not None
+    assert f"{answer.total_area_km2:.3f}" in answer.conclusion
+    assert re.search(r"\d+\.\d{4,}", answer.conclusion) is None
     assert answer.numeric_violations == ()
 
 

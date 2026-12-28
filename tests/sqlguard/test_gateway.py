@@ -81,3 +81,36 @@ def test_rejects_nested_select_into() -> None:
 
     with pytest.raises(ValueError):
         assert_read_only_select(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT pg_create_physical_replication_slot('review_slot') LIMIT 1",
+        "SELECT pg_catalog.pg_create_physical_replication_slot('review_slot') LIMIT 1",
+        "SELECT pg_create_logical_replication_slot('review_slot', 'pgoutput') LIMIT 1",
+        "SELECT pg_replication_origin_create('review_origin') LIMIT 1",
+        "SELECT pg_backup_start('review_backup') LIMIT 1",
+        "SELECT custom_side_effect() LIMIT 1",
+        "SELECT review_utils.side_effect() LIMIT 1",
+        "SELECT public.st_area('invalid'::geometry) LIMIT 1",
+    ],
+)
+def test_rejects_functions_outside_explicit_read_only_allowlist(sql: str) -> None:
+    with pytest.raises(ValueError):
+        assert_read_only_select(sql)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT ST_AsEWKT(ST_GeomFromText('POINT(120 30)', 4490)) LIMIT 1",
+        "SELECT ST_Area(ST_GeomFromText('POINT(120 30)', 4490)::geography) LIMIT 1",
+        "SELECT COUNT(*) OVER() FROM coverage_snapshot LIMIT 1",
+        "SELECT abs(-1), round(1.234, 2) LIMIT 1",
+    ],
+)
+def test_allows_explicit_math_and_postgis_read_only_functions(sql: str) -> None:
+    statement = assert_read_only_select(sql)
+
+    assert isinstance(statement, Select)

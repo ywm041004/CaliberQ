@@ -138,6 +138,7 @@ class NumericEvidence:
     values: tuple[Decimal, ...]
     round_precision: int | None = None
     derived: tuple[DerivedValue, ...] = ()
+    percent_values: tuple[Decimal, ...] = ()
 
     def __post_init__(self) -> None:
         if self.round_precision is not None and (
@@ -157,6 +158,11 @@ class NumericEvidence:
                 raise ValueError("derived entries must be DerivedValue instances")
             self._validate_derived(item)
         object.__setattr__(self, "derived", derived)
+        object.__setattr__(
+            self,
+            "percent_values",
+            tuple(_as_decimal(value) for value in self.percent_values),
+        )
 
     def _validate_derived(self, derived: DerivedValue) -> None:
         if any(source not in self.values for source in derived.sources):
@@ -220,7 +226,7 @@ class CheckResult:
 def _allowed_values(unit: str | None, evidence: NumericEvidence) -> list[Decimal]:
     normalized_unit = _normalize_unit(unit)
     if normalized_unit == "%":
-        candidates = list(evidence.values)
+        candidates = list(evidence.percent_values)
         candidates.extend(
             derived.value
             for derived in evidence.derived

@@ -43,8 +43,13 @@ def execute_metric_query(query: SemanticQuery, context: QueryContext) -> MetricR
     if meaning.binding.operation == "compare_snapshots":
         if query.previous_as_of is None:
             raise ValueError("Coverage comparison requires previous_as_of")
+        previous_spec = (
+            context.previous_spec
+            if context.previous_spec is not None
+            else context.spec
+        )
         previous = materialize_coverage(
-            context.conn, context.spec, query.previous_as_of
+            context.conn, previous_spec, query.previous_as_of
         )
         current = materialize_coverage(context.conn, context.spec, query.as_of)
         comparison = compare_snapshots(

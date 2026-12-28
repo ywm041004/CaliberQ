@@ -25,7 +25,8 @@ from pydantic import (
     SerializationInfo,
     SerializerFunctionWrapHandler,
     field_validator,
-    model_serializer
+    model_serializer,
+    model_validator
 )
 
 
@@ -76,6 +77,13 @@ class DateRange(ConfiguredBaseModel):
     start: date = Field(default=..., description="""First acquisition date in the inclusive scene time window.""")
     end: date = Field(default=..., description="""Last acquisition date in the inclusive scene time window.""")
 
+    @model_validator(mode="after")
+    def validate_chronology(self):
+        """Reject reversed inclusive date bounds at the generated model boundary."""
+        if self.start > self.end:
+            raise ValueError("start must be on or before end")
+        return self
+
 
 class AreaMetricSpec(ConfiguredBaseModel):
     """
@@ -89,7 +97,7 @@ class AreaMetricSpec(ConfiguredBaseModel):
     required_quality: set[str] = Field(default=..., description="""Quality flags that every eligible scene must carry.""")
     product_levels: set[str] = Field(default=..., description="""Source scene product levels admitted by this specification.""")
     area_method: Literal["geography", "albers"] = Field(default=..., description="""Area calculation method; only geography is executable in M0.""")
-    grid_size_m: Decimal = Field(default=..., description="""Geometry snapping grid size in meters.""", ge=0)
+    grid_size_m: Decimal = Field(default=..., description="""Disabled in M0; nonzero geometry snapping grids fail fast.""", ge=0, le=0)
     sliver_threshold_m2: Decimal = Field(default=..., description="""Threshold in square meters for separately reported slivers.""", ge=0)
     rounding: int = Field(default=..., description="""Number of decimal places retained in reported metric values.""", ge=0)
 

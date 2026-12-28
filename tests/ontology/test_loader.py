@@ -21,7 +21,7 @@ def valid_v1_payload() -> dict:
         "required_quality": ["good"],
         "product_levels": ["L2"],
         "area_method": "geography",
-        "grid_size_m": 0.01,
+        "grid_size_m": 0,
         "sliver_threshold_m2": 10,
         "rounding": 6,
     }
@@ -52,6 +52,14 @@ def test_negative_grid_size_raises_validation_error(tmp_path: Path) -> None:
         load_area_metric_spec(write_spec(tmp_path, payload))
 
 
+def test_nonzero_grid_size_raises_validation_error(tmp_path: Path) -> None:
+    payload = valid_v1_payload()
+    payload["grid_size_m"] = 0.01
+
+    with pytest.raises(ValidationError, match="grid_size_m"):
+        load_area_metric_spec(write_spec(tmp_path, payload))
+
+
 def test_loads_valid_v1_spec_with_decimal_values(tmp_path: Path) -> None:
     spec = load_area_metric_spec(write_spec(tmp_path, valid_v1_payload()))
 
@@ -59,3 +67,13 @@ def test_loads_valid_v1_spec_with_decimal_values(tmp_path: Path) -> None:
     assert spec.sliver_threshold_m2 == Decimal("10")
     assert spec.required_quality == {"good"}
     assert spec.product_levels == {"L2"}
+
+
+def test_reversed_date_range_raises_generated_model_validation_error(
+    tmp_path: Path,
+) -> None:
+    payload = valid_v1_payload()
+    payload["time_window"] = {"start": "2027-01-01", "end": "2026-01-01"}
+
+    with pytest.raises(ValidationError, match="start.*end"):
+        load_area_metric_spec(write_spec(tmp_path, payload))

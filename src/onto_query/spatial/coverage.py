@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
 from typing import TYPE_CHECKING
 
+from onto_query.ontology.identity import (
+    canonical_spec_fingerprint,
+    coverage_snapshot_id,
+)
 from onto_query.ontology.types import AreaMetricSpec
 
 if TYPE_CHECKING:
@@ -23,11 +24,13 @@ class CoverageSnapshot:
     overlap_area_km2: float
     geom: str | None
     as_of: date
+    spec_fingerprint: str | None = None
 
 
 COVERAGE_SQL = """
 INSERT INTO coverage_snapshot (
     snapshot_id,
+    spec_fingerprint,
     spec_version,
     geometry_version,
     as_of,
@@ -99,6 +102,7 @@ overlap_clip AS (
 )
 SELECT
     %(snapshot_id)s,
+    %(spec_fingerprint)s,
     %(spec_version)s,
     %(geometry_version)s,
     %(as_of)s,
@@ -110,6 +114,7 @@ SELECT
     (SELECT ST_AsEWKT(geom) FROM total_clip)
 WHERE EXISTS (SELECT 1 FROM stat_zone)
 ON CONFLICT (snapshot_id) DO UPDATE SET
+    spec_fingerprint = EXCLUDED.spec_fingerprint,
     spec_version = EXCLUDED.spec_version,
     geometry_version = EXCLUDED.geometry_version,
     as_of = EXCLUDED.as_of,
@@ -127,57 +132,27 @@ RETURNING
     total_area_km2,
     overlap_area_km2,
     ST_AsEWKT(geom),
-    as_of
+    as_of,
+    spec_fingerprint
 """
-
-
-def _canonical_decimal(value: Decimal) -> str:
-    text = format(value, "f")
-    if "." in text:
-        text = text.rstrip("0").rstrip(".")
-    return "0" if text in {"-0", "0"} else text
-
-
-def _snapshot_id(spec: AreaMetricSpec, as_of: date) -> str:
-    canonical = json.dumps(
-        {
-            "area_method": spec.area_method,
-            "as_of": as_of.isoformat(),
-            "cloud_max": _canonical_decimal(spec.cloud_max),
-            "geometry_version": spec.geometry_version,
-            "grid_size_m": _canonical_decimal(spec.grid_size_m),
-            "off_nadir_max": _canonical_decimal(spec.off_nadir_max),
-            "product_levels": sorted(spec.product_levels),
-            "required_quality": sorted(spec.required_quality),
-            "rounding": spec.rounding,
-            "sliver_threshold_m2": _canonical_decimal(spec.sliver_threshold_m2),
-            "time_window": {
-                "end": spec.time_window.end.isoformat(),
-                "start": spec.time_window.start.isoformat(),
-            },
-            "version": spec.version,
-        },
-        ensure_ascii=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
-    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-    return f"coverage:{digest}"
 
 
 def materialize_coverage(
     conn: Connection, spec: AreaMetricSpec, as_of: date
 ) -> CoverageSnapshot:
+    if spec.grid_size_m != 0:
+        raise ValueError("grid_size_m must be 0 in M0; nonzero grids are not implemented")
     if spec.area_method != "geography":
         raise NotImplementedError(
             "area_method='albers' is not executable until projection/SRID parameters are defined"
         )
 
-    snapshot_id = _snapshot_id(spec, as_of)
+    snapshot_id = coverage_snapshot_id(spec, as_of)
     row = conn.execute(
         COVERAGE_SQL,
         {
             "snapshot_id": snapshot_id,
+            "spec_fingerprint": canonical_spec_fingerprint(spec),
             "spec_version": spec.version,
             "geometry_version": spec.geometry_version,
             "as_of": as_of,

@@ -1,0 +1,41 @@
+{% if is_type_alias %}
+{% if description %}
+# {{ description | pycomment }}
+{% endif -%}
+{{ name }} = {{ type_alias_value }}
+{% else %}
+class {{ name }}({% if bases is string %}{{ bases }}{% else %}{{ bases | join(', ') }}{% endif %}):
+    {% if description %}
+    """
+    {{ description | pydoc(escape_all_quotes=True) | indent(width=4) }}
+    """
+    {% endif -%}
+    {% if meta %}
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({{ meta | pprint | indent(width=8) }})
+
+    {% endif %}
+    {%  if attributes or validators or name == "DateRange" %}
+        {% if attributes %}
+            {% for attr in attributes.values() %}
+    {{ attr }}
+            {% endfor -%}
+        {% endif %}
+        {% if name == "DateRange" %}
+
+    @model_validator(mode="after")
+    def validate_chronology(self):
+        """Reject reversed inclusive date bounds at the generated model boundary."""
+        if self.start > self.end:
+            raise ValueError("start must be on or before end")
+        return self
+        {% endif %}
+        {% if validators %}
+            {% for validator in validators.values() %}
+
+    {{ validator }}
+            {% endfor -%}
+        {% endif %}
+    {% else %}
+    pass
+    {% endif %}
+{% endif %}

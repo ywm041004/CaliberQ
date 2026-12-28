@@ -1,6 +1,6 @@
 CREATE TABLE stat_zone (
     zone_id text PRIMARY KEY,
-    geometry_version text NOT NULL,
+    geometry_version text NOT NULL UNIQUE,
     geom geometry(Polygon, 4490) NOT NULL
 );
 
@@ -18,6 +18,7 @@ CREATE TABLE scene (
 
 CREATE TABLE coverage_snapshot (
     snapshot_id text PRIMARY KEY,
+    spec_fingerprint text NOT NULL,
     spec_version text NOT NULL,
     geometry_version text NOT NULL,
     as_of date NOT NULL,
@@ -31,6 +32,7 @@ CREATE TABLE coverage_snapshot (
 
 CREATE TABLE coverage_attribution_evidence (
     evidence_id text NOT NULL,
+    spec_fingerprint text NOT NULL,
     spec_version text NOT NULL,
     geometry_version text NOT NULL,
     previous_as_of date NOT NULL,
@@ -41,6 +43,7 @@ CREATE TABLE coverage_attribution_evidence (
     CHECK (previous_as_of <= as_of),
     PRIMARY KEY (
         evidence_id,
+        spec_fingerprint,
         spec_version,
         geometry_version,
         previous_as_of,
@@ -52,6 +55,7 @@ CREATE TABLE coverage_attribution_evidence (
 
 CREATE INDEX coverage_attribution_evidence_lookup
 ON coverage_attribution_evidence (
+    spec_fingerprint,
     spec_version,
     geometry_version,
     previous_as_of,

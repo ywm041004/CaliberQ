@@ -6,9 +6,12 @@ from uuid import uuid4
 
 import pytest
 from psycopg import sql
+from psycopg.errors import UniqueViolation
 
+from onto_query.ontology.identity import canonical_spec_fingerprint
 from onto_query.ontology.types import AreaMetricSpec
 from onto_query.spatial.coverage import COVERAGE_SQL, materialize_coverage
+from onto_query.spatial.resources import schema_sql
 from postgis_helper import connect_postgis
 
 
@@ -38,7 +41,7 @@ def postgis_schema():
     try:
         conn.execute(sql.SQL("CREATE SCHEMA {}").format(identifier))
         conn.execute(sql.SQL("SET search_path TO {}, public").format(identifier))
-        conn.execute((ROOT / "src/onto_query/spatial/schema.sql").read_text(encoding="utf-8"))
+        conn.execute(schema_sql())
         conn.execute((ROOT / "tests/fixtures/postgis/seed.sql").read_text(encoding="utf-8"))
         conn.commit()
         yield _RedactedConnection(conn)
@@ -64,7 +67,7 @@ def area_spec() -> AreaMetricSpec:
         required_quality={"good"},
         product_levels={"L2"},
         area_method="geography",
-        grid_size_m=0.01,
+        grid_size_m=0,
         sliver_threshold_m2=10,
         rounding=6,
     )
@@ -102,13 +105,19 @@ def test_materializes_only_eligible_coverage_in_km2(postgis_schema) -> None:
 
     metadata = conn.execute(
         """
-        SELECT spec_version, geometry_version, as_of, grid_size_m
+        SELECT spec_version, geometry_version, as_of, grid_size_m, spec_fingerprint
         FROM coverage_snapshot
         WHERE snapshot_id = %s
         """,
         (snapshot.snapshot_id,),
     ).fetchone()
-    assert metadata == ("coverage-v1", "geometry-v1", AS_OF, Decimal("0.01"))
+    assert metadata == (
+        "coverage-v1",
+        "geometry-v1",
+        AS_OF,
+        Decimal("0"),
+        canonical_spec_fingerprint(area_spec()),
+    )
 
 
 def test_same_version_different_cloud_max_preserves_both_snapshots(postgis_schema) -> None:
@@ -131,6 +140,38 @@ def test_same_version_different_cloud_max_preserves_both_snapshots(postgis_schem
     )
     assert stored_totals[original.snapshot_id] == pytest.approx(original.total_area_km2)
     assert stored_totals[stricter.snapshot_id] == pytest.approx(0)
+
+
+def test_shared_full_spec_fingerprint_is_cloud_sensitive_and_date_independent() -> None:
+    original = area_spec()
+    stricter = original.model_copy(update={"cloud_max": 5})
+
+    assert canonical_spec_fingerprint(original) != canonical_spec_fingerprint(stricter)
+    assert canonical_spec_fingerprint(original) == canonical_spec_fingerprint(
+        original.model_copy(deep=True)
+    )
+
+
+def test_second_zone_for_geometry_version_is_rejected_without_breaking_m0(
+    postgis_schema,
+) -> None:
+    conn = postgis_schema
+
+    with pytest.raises(UniqueViolation):
+        conn.execute(
+            """
+            INSERT INTO stat_zone (zone_id, geometry_version, geom)
+            VALUES (
+                'zone-2', 'geometry-v1',
+                ST_GeomFromText('POLYGON((121 31,121.01 31,121.01 31.01,121 31.01,121 31))', 4490)
+            )
+            """
+        )
+    conn.rollback()
+
+    snapshot = materialize_coverage(conn, area_spec(), AS_OF)
+
+    assert snapshot.total_area_km2 == pytest.approx(1.068, abs=0.01)
 
 
 def test_coverage_sql_preserves_order_and_uses_geography_area() -> None:
@@ -156,4 +197,15 @@ def test_albers_fails_fast_before_using_connection() -> None:
     spec = area_spec().model_copy(update={"area_method": "albers"})
 
     with pytest.raises(NotImplementedError, match="projection/SRID"):
+        materialize_coverage(ConnectionMustNotBeUsed(), spec, AS_OF)
+
+
+def test_nonzero_grid_size_fails_fast_before_using_connection() -> None:
+    class ConnectionMustNotBeUsed:
+        def execute(self, *args, **kwargs):
+            raise AssertionError("connection used before grid_size_m validation")
+
+    spec = area_spec().model_copy(update={"grid_size_m": Decimal("0.01")})
+
+    with pytest.raises(ValueError, match="grid_size_m.*0"):
         materialize_coverage(ConnectionMustNotBeUsed(), spec, AS_OF)

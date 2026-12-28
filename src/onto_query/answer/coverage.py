@@ -4,18 +4,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from onto_query.attribution.closure import AttributionResult, ReasonBucket
 from onto_query.attribution.reasons import attribute_gap, attribute_loss
 from onto_query.attribution.types import ComparisonForm
 from onto_query.check.numeric import (
     CheckResult,
+    DerivedValue,
     NumericChecker,
     NumericEvidence,
     NumericViolation,
 )
 from onto_query.check.reconcile import reconcile_four_values
+from onto_query.ontology.identity import canonical_spec_fingerprint
 from onto_query.semantic.executor import execute_metric_query
 from onto_query.semantic.query import MetricResult, QueryContext, SemanticQuery
 from onto_query.semantic.registry import ClarifyRequired
@@ -23,9 +25,11 @@ from onto_query.sqlguard.gateway import assert_read_only_select
 
 
 ATTRIBUTION_EVIDENCE_SQL = """
-SELECT category, ST_AsEWKT(geom) AS geom, evidence_id
+SELECT category, ST_AsEWKT(geom) AS geom, evidence_id,
+       COUNT(*) OVER() AS total_count
 FROM coverage_attribution_evidence
 WHERE spec_version = %(spec_version)s
+  AND spec_fingerprint = %(spec_fingerprint)s
   AND geometry_version = %(geometry_version)s
   AND previous_as_of = %(previous_as_of)s
   AND as_of = %(as_of)s
@@ -82,12 +86,18 @@ def _registered_evidence_rows(
         ATTRIBUTION_EVIDENCE_SQL,
         {
             "spec_version": context.spec.version,
+            "spec_fingerprint": canonical_spec_fingerprint(context.spec),
             "geometry_version": result.snapshot.geometry_version,
             "previous_as_of": query.previous_as_of,
             "as_of": query.as_of,
             "form": comparison.form,
         },
     ).fetchall()
+    if rows and rows[0][3] > 1000:
+        raise RuntimeError(
+            f"Attribution evidence has {rows[0][3]} rows; "
+            "refusing truncated attribution beyond 1000 rows"
+        )
     category_key = "reason" if comparison.form == "stock_loss" else "status"
     return [
         {
@@ -95,7 +105,7 @@ def _registered_evidence_rows(
             "geom": geom,
             "evidence_id": evidence_id,
         }
-        for category, geom, evidence_id in rows
+        for category, geom, evidence_id, _total_count in rows
     ]
 
 
@@ -125,7 +135,7 @@ def _attribute(
 
 
 def _numeric_evidence(
-    result: MetricResult, attribution: AttributionResult | None
+    result: MetricResult, attribution: AttributionResult | None, rounding: int
 ) -> NumericEvidence:
     snapshot = result.snapshot
     comparison = result.comparison
@@ -143,22 +153,44 @@ def _numeric_evidence(
     if attribution is not None:
         values.extend(bucket.area_km2 for bucket in attribution.buckets)
         values.extend([attribution.residual_km2, attribution.sliver_area_km2])
-    return NumericEvidence(values=tuple(Decimal(str(value)) for value in values))
+    evidence_values = tuple(Decimal(str(value)) for value in values)
+    derived = tuple(
+        DerivedValue(
+            value=_rounded_decimal(value, rounding),
+            rule="round",
+            sources=(value,),
+        )
+        for value in evidence_values
+    )
+    return NumericEvidence(
+        values=evidence_values,
+        round_precision=rounding,
+        derived=derived,
+    )
+
+
+def _rounded_decimal(value, rounding: int) -> Decimal:
+    quantum = Decimal(1).scaleb(-rounding)
+    return Decimal(str(value)).quantize(quantum, rounding=ROUND_HALF_UP)
+
+
+def _render_number(value, rounding: int) -> str:
+    return format(_rounded_decimal(value, rounding), f".{rounding}f")
 
 
 def _render_conclusion(
-    result: MetricResult, attribution: AttributionResult | None
+    result: MetricResult, attribution: AttributionResult | None, rounding: int
 ) -> str:
     snapshot = result.snapshot
     comparison = result.comparison
     if comparison is None:
         raise ValueError("Coverage comparison answer requires a comparison result")
     conclusion = (
-        f"本期累计有效覆盖：商业星{snapshot.comm_area_km2} km²，"
-        f"公益星{snapshot.pub_area_km2} km²，"
-        f"合计并集{snapshot.total_area_km2} km²，"
-        f"重叠{snapshot.overlap_area_km2} km²；"
-        f"同口径较上期变化{comparison.aligned_delta_km2} km²。"
+        f"本期累计有效覆盖：商业星{_render_number(snapshot.comm_area_km2, rounding)} km²，"
+        f"公益星{_render_number(snapshot.pub_area_km2, rounding)} km²，"
+        f"合计并集{_render_number(snapshot.total_area_km2, rounding)} km²，"
+        f"重叠{_render_number(snapshot.overlap_area_km2, rounding)} km²；"
+        f"同口径较上期变化{_render_number(comparison.aligned_delta_km2, rounding)} km²。"
     )
     if comparison.form == "caliber_change":
         return conclusion + "检测到口径或分母变化，不进入业务原因归因。"
@@ -166,7 +198,7 @@ def _render_conclusion(
         raise ValueError("Business-form comparison requires attribution")
     reasons = (
         "，".join(
-            f"{bucket.category}{bucket.area_km2} km²"
+            f"{bucket.category}{_render_number(bucket.area_km2, rounding)} km²"
             for bucket in attribution.buckets
         )
         if attribution.buckets
@@ -176,8 +208,8 @@ def _render_conclusion(
     return (
         conclusion
         + f"主要原因：{reasons}。"
-        + f"碎屑面积{attribution.sliver_area_km2} km²，"
-        + f"残差{attribution.residual_km2} km²；{closure}。"
+        + f"碎屑面积{_render_number(attribution.sliver_area_km2, rounding)} km²，"
+        + f"残差{_render_number(attribution.residual_km2, rounding)} km²；{closure}。"
     )
 
 
@@ -211,8 +243,10 @@ def answer_coverage_comparison(
         snapshot.total_area_km2,
     )
     attribution = _attribute(query, context, result)
-    evidence = _numeric_evidence(result, attribution)
-    checked = _check_conclusion(_render_conclusion(result, attribution), evidence)
+    evidence = _numeric_evidence(result, attribution, context.spec.rounding)
+    checked = _check_conclusion(
+        _render_conclusion(result, attribution, context.spec.rounding), evidence
+    )
     return CoverageAnswer(
         conclusion=checked.text,
         as_of=snapshot.as_of,

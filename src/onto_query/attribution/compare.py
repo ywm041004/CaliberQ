@@ -3,10 +3,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from onto_query.attribution.types import Comparison
+from onto_query.ontology.identity import (
+    canonical_spec_fingerprint,
+    coverage_snapshot_id,
+)
 from onto_query.ontology.types import AreaMetricSpec
 from onto_query.spatial.coverage import (
     CoverageSnapshot,
-    _snapshot_id,
     materialize_coverage,
 )
 
@@ -103,16 +106,25 @@ def compare_snapshots(
             "area_method='albers' is not executable until projection/SRID parameters are defined"
         )
 
-    expected_current_id = _snapshot_id(spec, current.as_of)
+    expected_current_id = coverage_snapshot_id(spec, current.as_of)
+    expected_fingerprint = canonical_spec_fingerprint(spec)
     if (
         current.snapshot_id != expected_current_id
+        or (
+            current.spec_fingerprint is not None
+            and current.spec_fingerprint != expected_fingerprint
+        )
         or current.geometry_version != spec.geometry_version
     ):
         raise ValueError("current snapshot does not match the supplied AreaMetricSpec")
 
-    expected_previous_id = _snapshot_id(spec, previous.as_of)
+    expected_previous_id = coverage_snapshot_id(spec, previous.as_of)
     caliber_changed = (
         previous.snapshot_id != expected_previous_id
+        or (
+            previous.spec_fingerprint is not None
+            and previous.spec_fingerprint != expected_fingerprint
+        )
         or previous.geometry_version != current.geometry_version
     )
     if caliber_changed:

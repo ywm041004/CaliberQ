@@ -20,6 +20,7 @@ from onto_query.spatial.coverage import (
     COVERAGE_SQL,
     CoverageSnapshot,
 )
+from onto_query.spatial.resources import schema_sql
 from tests.spatial.postgis_helper import connect_postgis
 
 
@@ -39,7 +40,7 @@ def area_spec() -> AreaMetricSpec:
         required_quality={"good"},
         product_levels={"L2"},
         area_method="geography",
-        grid_size_m=0.01,
+        grid_size_m=0,
         sliver_threshold_m2=10,
         rounding=6,
     )
@@ -69,9 +70,7 @@ def postgis_schema():
     try:
         conn.execute(sql.SQL("CREATE SCHEMA {}").format(identifier))
         conn.execute(sql.SQL("SET search_path TO {}, public").format(identifier))
-        conn.execute(
-            (ROOT / "src/onto_query/spatial/schema.sql").read_text(encoding="utf-8")
-        )
+        conn.execute(schema_sql())
         conn.execute(
             (ROOT / "tests/fixtures/postgis/seed.sql").read_text(encoding="utf-8")
         )
@@ -343,6 +342,17 @@ def test_comparison_requires_previous_as_of_before_connection_use() -> None:
 
     with pytest.raises(ValueError, match="previous_as_of"):
         execute_metric_query(query, context)
+
+
+def test_comparison_rejects_previous_date_after_current_date_before_io() -> None:
+    with pytest.raises(ValidationError, match="previous_as_of"):
+        SemanticQuery(
+            term="覆盖变化",
+            stage=STAGE,
+            as_of=PREVIOUS_AS_OF,
+            previous_as_of=AS_OF,
+            selected_meaning_iri="urn:onto-query:coverage-comparison",
+        )
 
 
 def test_clarified_coverage_executes_against_disposable_postgis(postgis_schema) -> None:

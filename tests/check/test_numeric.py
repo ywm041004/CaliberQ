@@ -278,7 +278,29 @@ def test_numeric_checker_checks_chinese_percent_phrasing(
 
 def test_numeric_checker_retains_valid_direct_chinese_percent() -> None:
     text = "百分之七十。"
-    result = NumericChecker().check(text, NumericEvidence(values=[Decimal("70")]))
+    result = NumericChecker().check(
+        text, NumericEvidence(values=[], percent_values=[Decimal("70")])
+    )
+
+    assert result.text == text
+    assert result.violations == ()
+
+
+def test_area_value_cannot_prove_percent_text() -> None:
+    result = NumericChecker().check(
+        "Rate 70%.", NumericEvidence(values=[Decimal("70")])
+    )
+
+    assert result.text == ""
+    assert len(result.violations) == 1
+    assert result.violations[0].value == Decimal("70")
+
+
+def test_direct_percent_source_proves_arabic_percent_text() -> None:
+    text = "Rate 70%."
+    result = NumericChecker().check(
+        text, NumericEvidence(values=[], percent_values=[Decimal("70")])
+    )
 
     assert result.text == text
     assert result.violations == ()

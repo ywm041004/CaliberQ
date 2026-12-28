@@ -71,7 +71,8 @@ classes:
         range: decimal
         required: true
         minimum_value: 0
-        description: Geometry snapping grid size in meters.
+        maximum_value: 0
+        description: Disabled in M0; nonzero geometry snapping grids fail fast.
       sliver_threshold_m2:
         range: decimal
         required: true
