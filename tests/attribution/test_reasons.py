@@ -3,6 +3,7 @@ from uuid import uuid4
 import pytest
 from psycopg import sql
 
+from onto_query.attribution.closure import close_attribution
 from onto_query.attribution.reasons import attribute_gap, attribute_loss
 from onto_query.attribution.types import Comparison
 from tests.spatial.postgis_helper import connect_postgis
@@ -284,3 +285,28 @@ def test_plain_wkt_cause_rows_use_epsg4490(postgis_schema) -> None:
     assert srid == 4490
     assert result.residual_km2 == pytest.approx(0, abs=1e-9)
     assert result.closed is True
+
+
+@pytest.mark.parametrize(
+    ("bucket_areas", "expected_residual", "expected_closed"),
+    [
+        ([1e-13], -1e-13, False),
+        ([], 0.0, True),
+    ],
+    ids=["nonzero-residual", "zero-residual"],
+)
+def test_zero_target_closes_only_for_exact_zero_residual(
+    postgis_schema,
+    bucket_areas: list[float],
+    expected_residual: float,
+    expected_closed: bool,
+) -> None:
+    _, residual_km2, closed = close_attribution(
+        postgis_schema,
+        ewkt("GEOMETRYCOLLECTION EMPTY"),
+        bucket_areas,
+        [],
+    )
+
+    assert residual_km2 == pytest.approx(expected_residual, abs=1e-15)
+    assert closed is expected_closed

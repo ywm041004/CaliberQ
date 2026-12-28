@@ -65,10 +65,7 @@ WITH target_raw AS (
 SELECT
     sliver_area,
     residual,
-    CASE
-        WHEN target_area = 0 THEN ABS(residual) <= 1e-12
-        ELSE ABS(residual) <= target_area * 0.02
-    END AS closed
+    ABS(residual) <= target_area * 0.02 AS closed
 FROM closure
 """
 
