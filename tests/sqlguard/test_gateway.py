@@ -44,6 +44,18 @@ def test_enforces_caller_provided_max_limit() -> None:
         assert_read_only_select("SELECT 1 LIMIT 2", max_limit=1)
 
 
+@pytest.mark.parametrize("max_limit", [-1, 0, 1.5, True, 1001, 10**12])
+def test_rejects_invalid_or_oversized_max_limit(max_limit) -> None:
+    with pytest.raises(ValueError):
+        assert_read_only_select("SELECT 1 LIMIT 1", max_limit=max_limit)
+
+
+def test_allows_lower_caller_max_limit() -> None:
+    statement = assert_read_only_select("SELECT 1 LIMIT 1", max_limit=1)
+
+    assert isinstance(statement, Select)
+
+
 @pytest.mark.parametrize(
     "sql",
     [
@@ -60,5 +72,12 @@ def test_enforces_caller_provided_max_limit() -> None:
     ],
 )
 def test_rejects_dangerous_functions_nested_dml_and_locking(sql: str) -> None:
+    with pytest.raises(ValueError):
+        assert_read_only_select(sql)
+
+
+def test_rejects_nested_select_into() -> None:
+    sql = "SELECT * FROM (SELECT 1 INTO nested_target) AS nested LIMIT 1"
+
     with pytest.raises(ValueError):
         assert_read_only_select(sql)

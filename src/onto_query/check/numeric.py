@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Literal
 
 
 _ARABIC_NUMBER_RE = re.compile(
@@ -11,9 +12,11 @@ _ARABIC_NUMBER_RE = re.compile(
     re.IGNORECASE,
 )
 _CHINESE_NUMBER_RE = re.compile(
+    r"(?:(?P<percent_prefix>百分之)\s*)?"
     r"(?P<value>负?[零〇一二两三四五六七八九十百千万亿]+"
     r"(?:点[零〇一二两三四五六七八九]+)?)"
-    r"\s*(?P<unit>平方公里|平方千米|km²|km2|平方米|m²|m2|公顷|ha|%|％)",
+    r"(?:\s*(?P<unit>平方公里|平方千米|km²|km2|平方米|m²|m2|公顷|ha|%|％))?"
+    r"(?![\u4e00-\u9fff])",
     re.IGNORECASE,
 )
 _SENTENCE_RE = re.compile(
@@ -27,6 +30,12 @@ _AREA_UNIT_TO_KM2 = {
     "平方米": Decimal("0.000001"),
     "ha": Decimal("0.01"),
     "公顷": Decimal("0.01"),
+}
+_UNIT_ALIASES = {
+    "平方公里": "km2",
+    "平方千米": "km2",
+    "平方米": "m2",
+    "公顷": "ha",
 }
 _CHINESE_DIGITS = {
     "零": 0,
@@ -82,10 +91,34 @@ def _as_decimal(value) -> Decimal:
     return number
 
 
+def _normalize_unit(unit: str | None) -> str:
+    normalized = (unit or "").lower().replace("²", "2").replace("％", "%")
+    return _UNIT_ALIASES.get(normalized, normalized)
+
+
+@dataclass(frozen=True)
+class DerivedValue:
+    value: Decimal
+    rule: Literal["ratio", "difference", "percent", "round", "unit_conversion"]
+    sources: tuple[Decimal, ...]
+    unit: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "value", _as_decimal(self.value))
+        object.__setattr__(
+            self,
+            "sources",
+            tuple(_as_decimal(source) for source in self.sources),
+        )
+        if self.unit is not None:
+            object.__setattr__(self, "unit", _normalize_unit(self.unit))
+
+
 @dataclass(frozen=True)
 class NumericEvidence:
     values: tuple[Decimal, ...]
     round_precision: int | None = None
+    derived: tuple[DerivedValue, ...] = ()
 
     def __post_init__(self) -> None:
         if self.round_precision is not None and (
@@ -99,6 +132,56 @@ class NumericEvidence:
             "values",
             tuple(_as_decimal(value) for value in self.values),
         )
+        derived = tuple(self.derived)
+        for item in derived:
+            if not isinstance(item, DerivedValue):
+                raise ValueError("derived entries must be DerivedValue instances")
+            self._validate_derived(item)
+        object.__setattr__(self, "derived", derived)
+
+    def _validate_derived(self, derived: DerivedValue) -> None:
+        if any(source not in self.values for source in derived.sources):
+            raise ValueError("DerivedValue sources must come from result evidence")
+
+        expected_arity = 1 if derived.rule in {"round", "unit_conversion"} else 2
+        if derived.rule not in {
+            "ratio",
+            "difference",
+            "percent",
+            "round",
+            "unit_conversion",
+        }:
+            raise ValueError(f"Unsupported derivation rule: {derived.rule}")
+        if len(derived.sources) != expected_arity:
+            raise ValueError(f"{derived.rule} requires {expected_arity} sources")
+        if derived.rule == "unit_conversion":
+            if derived.unit not in _AREA_UNIT_TO_KM2:
+                raise ValueError("unit_conversion requires a bound target area unit")
+        elif derived.unit is not None:
+            raise ValueError("unit is only valid for unit_conversion")
+
+        left = derived.sources[0]
+        if derived.rule == "difference":
+            expected = left - derived.sources[1]
+        elif derived.rule in {"ratio", "percent"}:
+            denominator = derived.sources[1]
+            if denominator == 0:
+                raise ValueError(f"{derived.rule} denominator must be nonzero")
+            expected = left / denominator
+            if derived.rule == "percent":
+                expected *= 100
+        elif derived.rule == "round":
+            if self.round_precision is None:
+                raise ValueError("round requires declared round_precision")
+            quantum = Decimal(1).scaleb(-self.round_precision)
+            expected = left.quantize(quantum, rounding=ROUND_HALF_UP)
+        else:
+            conversion = _AREA_UNIT_TO_KM2[derived.unit]
+            expected = left / conversion
+        if derived.value != expected:
+            raise ValueError(
+                f"DerivedValue does not match {derived.rule} recomputation"
+            )
 
 
 @dataclass(frozen=True)
@@ -115,50 +198,38 @@ class CheckResult:
     violations: tuple[NumericViolation, ...]
 
 
-def _with_declared_rounding(
-    candidates: list[Decimal], evidence: NumericEvidence
-) -> list[Decimal]:
-    if evidence.round_precision is None:
-        return candidates
-    quantum = Decimal(1).scaleb(-evidence.round_precision)
-    return candidates + [
-        candidate.quantize(quantum, rounding=ROUND_HALF_UP)
-        for candidate in candidates
-    ]
-
-
 def _allowed_values(unit: str | None, evidence: NumericEvidence) -> list[Decimal]:
-    normalized_unit = (unit or "").lower().replace("²", "2").replace("％", "%")
+    normalized_unit = _normalize_unit(unit)
     if normalized_unit == "%":
-        percentages = [
-            numerator / denominator * 100
-            for numerator in evidence.values
-            for denominator in evidence.values
-            if denominator != 0
+        return [
+            derived.value
+            for derived in evidence.derived
+            if derived.rule == "percent"
         ]
-        return _with_declared_rounding(percentages, evidence)
     if normalized_unit == "":
         candidates = list(evidence.values)
         candidates.extend(
-            left - right for left in evidence.values for right in evidence.values
+            derived.value
+            for derived in evidence.derived
+            if derived.rule == "ratio"
         )
-        candidates.extend(
-            numerator / denominator
-            for numerator in evidence.values
-            for denominator in evidence.values
-            if denominator != 0
-        )
-        return _with_declared_rounding(candidates, evidence)
+        return candidates
     if normalized_unit not in _AREA_UNIT_TO_KM2:
         return []
 
-    candidates = list(evidence.values)
-    candidates.extend(
-        left - right for left in evidence.values for right in evidence.values
-    )
-    conversion = _AREA_UNIT_TO_KM2[normalized_unit]
-    converted = [candidate / conversion for candidate in candidates]
-    return _with_declared_rounding(converted, evidence)
+    if normalized_unit == "km2":
+        candidates = list(evidence.values)
+        candidates.extend(
+            derived.value
+            for derived in evidence.derived
+            if derived.rule in {"difference", "round"}
+        )
+        return candidates
+    return [
+        derived.value
+        for derived in evidence.derived
+        if derived.rule == "unit_conversion" and derived.unit == normalized_unit
+    ]
 
 
 class NumericChecker:
@@ -188,6 +259,8 @@ class NumericChecker:
                     else Decimal(raw_value.replace(",", ""))
                 )
                 candidates = _allowed_values(match.group("unit"), evidence)
+                if is_chinese and match.group("percent_prefix"):
+                    candidates = _allowed_values("%", evidence)
                 if not any(
                     abs(value - candidate) <= self._tolerance
                     for candidate in candidates

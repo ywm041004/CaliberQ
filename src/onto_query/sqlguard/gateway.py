@@ -6,6 +6,8 @@ from sqlglot import exp, parse
 from sqlglot.errors import SqlglotError
 
 
+_HARD_MAX_LIMIT = 1000
+
 _FORBIDDEN_NODE_TYPES = (
     exp.Insert,
     exp.Update,
@@ -49,8 +51,13 @@ _FORBIDDEN_FUNCTION_PREFIXES = (
 
 
 def assert_read_only_select(sql: str, max_limit: int = 1000) -> exp.Select:
-    if isinstance(max_limit, bool) or not isinstance(max_limit, int) or max_limit < 1:
-        raise ValueError("max_limit must be a positive integer")
+    if (
+        isinstance(max_limit, bool)
+        or not isinstance(max_limit, int)
+        or max_limit < 1
+        or max_limit > _HARD_MAX_LIMIT
+    ):
+        raise ValueError(f"max_limit must be between 1 and {_HARD_MAX_LIMIT}")
     try:
         statements = parse(sql, read="postgres")
     except SqlglotError as exc:
@@ -62,6 +69,8 @@ def assert_read_only_select(sql: str, max_limit: int = 1000) -> exp.Select:
     if statement.args.get("into") is not None:
         raise ValueError("SELECT INTO is not allowed")
     for node in statement.walk():
+        if isinstance(node, exp.Select) and node.args.get("into") is not None:
+            raise ValueError("SELECT INTO is not allowed")
         if isinstance(node, _FORBIDDEN_NODE_TYPES):
             raise ValueError(f"Forbidden SQL operation: {type(node).__name__}")
         if isinstance(node, exp.Func):
