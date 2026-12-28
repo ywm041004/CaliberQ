@@ -9,6 +9,7 @@ from typing import Literal
 @dataclass(frozen=True)
 class MetricBinding:
     operation: Literal["materialize_coverage", "compare_snapshots"]
+    evidence_provider: Literal["postgis_attribution"] | None = None
 
 
 @dataclass(frozen=True)
@@ -98,7 +99,9 @@ _COVERAGE_COMPARISON = Meaning(
     iri="urn:onto-query:coverage-comparison",
     definition="同口径两期有效覆盖快照的确定性对比",
     stage="亚米主时相",
-    binding=MetricBinding("compare_snapshots"),
+    binding=MetricBinding(
+        "compare_snapshots", evidence_provider="postgis_attribution"
+    ),
 )
 
 DEFAULT_REGISTRY = SemanticRegistry(
