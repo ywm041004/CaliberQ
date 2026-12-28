@@ -19,6 +19,17 @@ VALID_SQUARE = (
 )
 
 
+class _RedactedConnection:
+    def __init__(self, connection) -> None:
+        self._connection = connection
+
+    def __getattr__(self, name: str):
+        return getattr(self._connection, name)
+
+    def __repr__(self) -> str:
+        return "<PostGIS test connection; values redacted>"
+
+
 @pytest.fixture
 def postgis_schema():
     conn = connect_postgis()
@@ -30,7 +41,7 @@ def postgis_schema():
         conn.execute((ROOT / "src/onto_query/spatial/schema.sql").read_text(encoding="utf-8"))
         conn.execute((ROOT / "tests/fixtures/postgis/seed.sql").read_text(encoding="utf-8"))
         conn.commit()
-        yield conn
+        yield _RedactedConnection(conn)
     finally:
         conn.rollback()
         conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(identifier))
@@ -98,6 +109,28 @@ def test_materializes_only_eligible_coverage_in_km2(postgis_schema) -> None:
         (snapshot.snapshot_id,),
     ).fetchone()
     assert metadata == ("coverage-v1", "geometry-v1", AS_OF, Decimal("0.01"))
+
+
+def test_same_version_different_cloud_max_preserves_both_snapshots(postgis_schema) -> None:
+    conn = postgis_schema
+    original_spec = area_spec()
+    stricter_spec = original_spec.model_copy(update={"cloud_max": 5})
+
+    original = materialize_coverage(conn, original_spec, AS_OF)
+    stricter = materialize_coverage(conn, stricter_spec, AS_OF)
+
+    assert stricter_spec.version == original_spec.version
+    stored_count = conn.execute("SELECT count(*) FROM coverage_snapshot").fetchone()[0]
+    assert stored_count == 2, "stricter cloud_max overwrote the original snapshot"
+    assert stricter.snapshot_id != original.snapshot_id
+
+    stored_totals = dict(
+        conn.execute(
+            "SELECT snapshot_id, total_area_km2 FROM coverage_snapshot"
+        ).fetchall()
+    )
+    assert stored_totals[original.snapshot_id] == pytest.approx(original.total_area_km2)
+    assert stored_totals[stricter.snapshot_id] == pytest.approx(0)
 
 
 def test_coverage_sql_preserves_order_and_uses_geography_area() -> None:

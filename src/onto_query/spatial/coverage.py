@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from onto_query.ontology.types import AreaMetricSpec
@@ -128,6 +131,40 @@ RETURNING
 """
 
 
+def _canonical_decimal(value: Decimal) -> str:
+    text = format(value, "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return "0" if text in {"-0", "0"} else text
+
+
+def _snapshot_id(spec: AreaMetricSpec, as_of: date) -> str:
+    canonical = json.dumps(
+        {
+            "area_method": spec.area_method,
+            "as_of": as_of.isoformat(),
+            "cloud_max": _canonical_decimal(spec.cloud_max),
+            "geometry_version": spec.geometry_version,
+            "grid_size_m": _canonical_decimal(spec.grid_size_m),
+            "off_nadir_max": _canonical_decimal(spec.off_nadir_max),
+            "product_levels": sorted(spec.product_levels),
+            "required_quality": sorted(spec.required_quality),
+            "rounding": spec.rounding,
+            "sliver_threshold_m2": _canonical_decimal(spec.sliver_threshold_m2),
+            "time_window": {
+                "end": spec.time_window.end.isoformat(),
+                "start": spec.time_window.start.isoformat(),
+            },
+            "version": spec.version,
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return f"coverage:{digest}"
+
+
 def materialize_coverage(
     conn: Connection, spec: AreaMetricSpec, as_of: date
 ) -> CoverageSnapshot:
@@ -136,9 +173,7 @@ def materialize_coverage(
             "area_method='albers' is not executable until projection/SRID parameters are defined"
         )
 
-    snapshot_id = (
-        f"coverage:{spec.version}:{spec.geometry_version}:{as_of.isoformat()}"
-    )
+    snapshot_id = _snapshot_id(spec, as_of)
     row = conn.execute(
         COVERAGE_SQL,
         {
