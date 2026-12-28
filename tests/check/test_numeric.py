@@ -228,9 +228,15 @@ def test_numeric_checker_parses_scientific_notation_as_one_number() -> None:
     assert result.violations[0].value == Decimal("1e9")
 
 
-def test_numeric_checker_checks_unitless_chinese_numerals() -> None:
+@pytest.mark.parametrize(
+    "invalid_sentence",
+    ["合计九百九十九。", "合计九百九十九不合理。"],
+)
+def test_numeric_checker_checks_unitless_chinese_numerals(
+    invalid_sentence: str,
+) -> None:
     result = NumericChecker().check(
-        "合计七十。合计九百九十九。",
+        f"合计七十。{invalid_sentence}",
         NumericEvidence(values=[Decimal("70")]),
     )
 
@@ -250,20 +256,62 @@ def test_numeric_checker_checks_single_unitless_chinese_digit() -> None:
     assert result.violations[0].value == Decimal("8")
 
 
-def test_numeric_checker_checks_chinese_percent_phrasing() -> None:
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("百分之一百二十五。", Decimal("125")),
+        ("百分之九百九十九不合理。", Decimal("999")),
+    ],
+)
+def test_numeric_checker_checks_chinese_percent_phrasing(
+    text: str, expected: Decimal
+) -> None:
     result = NumericChecker().check(
-        "百分之一百二十五。",
+        text,
         NumericEvidence(values=[Decimal("70")]),
     )
 
     assert result.text == ""
     assert len(result.violations) == 1
-    assert result.violations[0].value == Decimal("125")
+    assert result.violations[0].value == expected
 
 
-def test_numeric_checker_does_not_treat_common_chinese_words_as_numbers() -> None:
-    text = "统一口径。"
+def test_numeric_checker_retains_valid_direct_chinese_percent() -> None:
+    text = "百分之七十。"
+    result = NumericChecker().check(text, NumericEvidence(values=[Decimal("70")]))
+
+    assert result.text == text
+    assert result.violations == ()
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    ["合计", "共计", "为", "是", "有", "达到", "超过", "约", "大于", "小于"],
+)
+def test_numeric_checker_recognizes_explicit_numeric_prefixes(prefix: str) -> None:
+    text = f"{prefix}七十。"
+    result = NumericChecker().check(text, NumericEvidence(values=[Decimal("70")]))
+
+    assert result.text == text
+    assert result.violations == ()
+
+
+@pytest.mark.parametrize("text", ["星期一。", "统一口径。", "是一种。"])
+def test_numeric_checker_does_not_treat_common_chinese_words_as_numbers(
+    text: str,
+) -> None:
     result = NumericChecker().check(text, NumericEvidence(values=[]))
 
     assert result.text == text
     assert result.violations == ()
+
+
+@pytest.mark.parametrize("text", ["九百九十九。", "九百九十九不合理。"])
+def test_numeric_checker_checks_standalone_chinese_number_at_sentence_boundary(
+    text: str,
+) -> None:
+    result = NumericChecker().check(text, NumericEvidence(values=[Decimal("70")]))
+
+    assert result.text == ""
+    assert len(result.violations) == 1
+    assert result.violations[0].value == Decimal("999")

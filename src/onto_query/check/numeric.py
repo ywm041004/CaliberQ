@@ -11,13 +11,30 @@ _ARABIC_NUMBER_RE = re.compile(
     r"(?:\s*(?P<unit>平方公里|平方千米|km²|km2|平方米|m²|m2|公顷|ha|%|％))?",
     re.IGNORECASE,
 )
-_CHINESE_NUMBER_RE = re.compile(
-    r"(?:(?P<percent_prefix>百分之)\s*)?"
-    r"(?P<value>负?[零〇一二两三四五六七八九十百千万亿]+"
-    r"(?:点[零〇一二两三四五六七八九]+)?)"
-    r"(?:\s*(?P<unit>平方公里|平方千米|km²|km2|平方米|m²|m2|公顷|ha|%|％))?"
-    r"(?![\u4e00-\u9fff])",
+_CHINESE_NUMERIC = (
+    r"负?[零〇一二两三四五六七八九十百千万亿]+"
+    r"(?:点[零〇一二两三四五六七八九]+)?"
+)
+_CHINESE_AREA_UNIT = r"平方公里|平方千米|km²|km2|平方米|m²|m2|公顷|ha|%|％"
+_CHINESE_PERCENT_RE = re.compile(
+    rf"百分之\s*(?P<value>{_CHINESE_NUMERIC})",
     re.IGNORECASE,
+)
+_CHINESE_UNIT_NUMBER_RE = re.compile(
+    rf"(?P<value>{_CHINESE_NUMERIC})\s*(?P<unit>{_CHINESE_AREA_UNIT})",
+    re.IGNORECASE,
+)
+_CHINESE_CONTEXT_NUMBER_RE = re.compile(
+    rf"(?P<prefix>合计|共计|达到|超过|大于|小于|为|是|有|约)\s*"
+    rf"(?P<value>{_CHINESE_NUMERIC})"
+    rf"(?P<suffix>明显不合理|不合理|不正确|不准确|不可靠|偏高|偏低|过高|过低|过大|过小)?"
+    rf"(?=$|[\s，。！？!?；;,.])"
+)
+_CHINESE_STANDALONE_NUMBER_RE = re.compile(
+    rf"(?:^|(?<=[\s，。！？!?；;,.：:（(]))"
+    rf"(?P<value>{_CHINESE_NUMERIC})"
+    rf"(?P<suffix>明显不合理|不合理|不正确|不准确|不可靠|偏高|偏低|过高|过低|过大|过小)?"
+    rf"(?=$|[\s，。！？!?；;,.])"
 )
 _SENTENCE_RE = re.compile(
     r"[^。！？!?；;\n]+?(?:[。！？!?；;]+[ \t]*|\.(?=\s|$)[ \t]*|\n+|$)"
@@ -201,11 +218,13 @@ class CheckResult:
 def _allowed_values(unit: str | None, evidence: NumericEvidence) -> list[Decimal]:
     normalized_unit = _normalize_unit(unit)
     if normalized_unit == "%":
-        return [
+        candidates = list(evidence.values)
+        candidates.extend(
             derived.value
             for derived in evidence.derived
             if derived.rule == "percent"
-        ]
+        )
+        return candidates
     if normalized_unit == "":
         candidates = list(evidence.values)
         candidates.extend(
@@ -248,19 +267,34 @@ class NumericChecker:
                 for match in _ARABIC_NUMBER_RE.finditer(sentence)
             ]
             matches.extend(
-                (match.start(), match, True)
-                for match in _CHINESE_NUMBER_RE.finditer(sentence)
+                (match.start(), match, "percent")
+                for match in _CHINESE_PERCENT_RE.finditer(sentence)
             )
-            for _, match, is_chinese in sorted(matches, key=lambda item: item[0]):
+            matches.extend(
+                (match.start(), match, "unit")
+                for match in _CHINESE_UNIT_NUMBER_RE.finditer(sentence)
+            )
+            matches.extend(
+                (match.start(), match, "context")
+                for match in _CHINESE_CONTEXT_NUMBER_RE.finditer(sentence)
+            )
+            matches.extend(
+                (match.start(), match, "context")
+                for match in _CHINESE_STANDALONE_NUMBER_RE.finditer(sentence)
+            )
+            for _, match, chinese_context in sorted(matches, key=lambda item: item[0]):
                 raw_value = match.group("value")
                 value = (
                     _parse_chinese_number(raw_value)
-                    if is_chinese
+                    if chinese_context
                     else Decimal(raw_value.replace(",", ""))
                 )
-                candidates = _allowed_values(match.group("unit"), evidence)
-                if is_chinese and match.group("percent_prefix"):
+                if chinese_context == "percent":
                     candidates = _allowed_values("%", evidence)
+                elif chinese_context == "context":
+                    candidates = _allowed_values(None, evidence)
+                else:
+                    candidates = _allowed_values(match.group("unit"), evidence)
                 if not any(
                     abs(value - candidate) <= self._tolerance
                     for candidate in candidates
