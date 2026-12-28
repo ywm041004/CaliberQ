@@ -1,0 +1,84 @@
+id: https://w3id.org/onto-query/area_metric
+name: area_metric
+title: Versioned area metric specification
+description: >-
+  Declares the versioned filters and deterministic parameters used by spatial
+  coverage materialization. Geography is executable in M0; Albers is reserved
+  for a future execution implementation with explicit projection parameters.
+version: 1.0.0
+prefixes:
+  area_metric: https://w3id.org/onto-query/area_metric/
+  linkml: https://w3id.org/linkml/
+default_prefix: area_metric
+default_range: string
+imports:
+  - linkml:types
+
+classes:
+  DateRange:
+    title: Date range
+    description: Inclusive calendar date bounds for source scene selection.
+    attributes:
+      start:
+        range: date
+        required: true
+        description: First acquisition date in the inclusive scene time window.
+      end:
+        range: date
+        required: true
+        description: Last acquisition date in the inclusive scene time window.
+
+  AreaMetricSpec:
+    title: Area metric specification
+    description: Immutable, versioned inputs for deterministic area calculation.
+    attributes:
+      version:
+        required: true
+        description: Immutable semantic version of this area metric specification.
+      geometry_version:
+        required: true
+        description: Version of the geometry inputs used for coverage calculation.
+      cloud_max:
+        range: decimal
+        required: true
+        description: Maximum acceptable scene cloud percentage.
+      off_nadir_max:
+        range: decimal
+        required: true
+        description: Maximum acceptable scene off-nadir angle in degrees.
+      time_window:
+        range: DateRange
+        required: true
+        description: Inclusive acquisition date bounds for eligible scenes.
+      required_quality:
+        range: string
+        required: true
+        multivalued: true
+        description: Quality flags that every eligible scene must carry.
+      product_levels:
+        range: string
+        required: true
+        multivalued: true
+        description: Source scene product levels admitted by this specification.
+      area_method:
+        range: string
+        required: true
+        equals_string_in:
+          - geography
+          - albers
+        description: Area calculation method; only geography is executable in M0.
+      grid_size_m:
+        range: decimal
+        required: true
+        minimum_value: 0
+        description: Geometry snapping grid size in meters.
+      sliver_threshold_m2:
+        range: decimal
+        required: true
+        minimum_value: 0
+        description: Threshold in square meters for separately reported slivers.
+      rounding:
+        range: integer
+        required: true
+        minimum_value: 0
+        description: Number of decimal places retained in reported metric values.
