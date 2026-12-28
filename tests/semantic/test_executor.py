@@ -137,9 +137,9 @@ class ComparisonConnection:
         return SingleRowConnection(row)
 
 
-def clarified_comparison_query() -> SemanticQuery:
+def selected_comparison_query() -> SemanticQuery:
     return SemanticQuery(
-        term="覆盖",
+        term="覆盖变化",
         stage=STAGE,
         as_of=AS_OF,
         previous_as_of=PREVIOUS_AS_OF,
@@ -147,9 +147,9 @@ def clarified_comparison_query() -> SemanticQuery:
     )
 
 
-def clarified_coverage_query() -> SemanticQuery:
+def selected_coverage_query() -> SemanticQuery:
     return SemanticQuery(
-        term="覆盖",
+        term="有效覆盖",
         stage=STAGE,
         as_of=AS_OF,
         selected_meaning_iri="urn:onto-query:effective-coverage",
@@ -195,6 +195,28 @@ def test_ambiguous_meaning_cannot_execute_without_explicit_selection() -> None:
         execute_metric_query(query, context)
 
 
+@pytest.mark.parametrize(
+    "query",
+    [
+        SemanticQuery(term="有效覆盖", stage=STAGE, as_of=AS_OF),
+        SemanticQuery(
+            term="覆盖变化",
+            stage=STAGE,
+            as_of=AS_OF,
+            previous_as_of=PREVIOUS_AS_OF,
+        ),
+    ],
+    ids=["unique-coverage", "unique-comparison"],
+)
+def test_unique_executable_meaning_requires_explicit_selection(query) -> None:
+    context = QueryContext(
+        conn=ConnectionMustNotBeUsed(), spec=area_spec(), registry=DEFAULT_REGISTRY
+    )
+
+    with pytest.raises(ValueError, match="explicit disambiguation"):
+        execute_metric_query(query, context)
+
+
 def test_explicitly_selected_meaning_without_binding_cannot_execute() -> None:
     query = SemanticQuery(
         term="月",
@@ -231,7 +253,7 @@ def test_query_rejects_executable_and_permission_fields(field, value) -> None:
         )
 
 
-def test_clarified_coverage_selection_executes_registered_binding() -> None:
+def test_explicitly_selected_unique_coverage_executes_registered_binding() -> None:
     row = (
         "coverage:" + "0" * 64,
         "geometry-v1",
@@ -245,7 +267,7 @@ def test_clarified_coverage_selection_executes_registered_binding() -> None:
     conn = SingleRowConnection(row)
     context = QueryContext(conn=conn, spec=area_spec(), registry=DEFAULT_REGISTRY)
 
-    result = execute_metric_query(clarified_coverage_query(), context)
+    result = execute_metric_query(selected_coverage_query(), context)
 
     assert isinstance(result, MetricResult)
     assert result.meaning_iri == "urn:onto-query:effective-coverage"
@@ -282,14 +304,14 @@ def test_albers_fails_before_semantic_binding_uses_connection() -> None:
     )
 
     with pytest.raises(NotImplementedError, match="projection/SRID"):
-        execute_metric_query(clarified_coverage_query(), context)
+        execute_metric_query(selected_coverage_query(), context)
 
 
-def test_clarified_comparison_executes_snapshots_and_postgis_comparison() -> None:
+def test_explicitly_selected_unique_comparison_executes_postgis_comparison() -> None:
     conn = ComparisonConnection()
     context = QueryContext(conn=conn, spec=area_spec(), registry=DEFAULT_REGISTRY)
 
-    result = execute_metric_query(clarified_comparison_query(), context)
+    result = execute_metric_query(selected_comparison_query(), context)
 
     assert result.meaning_iri == "urn:onto-query:coverage-comparison"
     assert result.previous_snapshot is not None
@@ -314,7 +336,7 @@ def test_clarified_comparison_executes_snapshots_and_postgis_comparison() -> Non
 
 
 def test_comparison_requires_previous_as_of_before_connection_use() -> None:
-    query = clarified_comparison_query().model_copy(update={"previous_as_of": None})
+    query = selected_comparison_query().model_copy(update={"previous_as_of": None})
     context = QueryContext(
         conn=ConnectionMustNotBeUsed(), spec=area_spec(), registry=DEFAULT_REGISTRY
     )
@@ -328,7 +350,7 @@ def test_clarified_coverage_executes_against_disposable_postgis(postgis_schema) 
         conn=postgis_schema, spec=area_spec(), registry=DEFAULT_REGISTRY
     )
 
-    result = execute_metric_query(clarified_coverage_query(), context)
+    result = execute_metric_query(selected_coverage_query(), context)
 
     assert result.meaning_iri == "urn:onto-query:effective-coverage"
     assert result.snapshot.total_area_km2 == pytest.approx(1.068, abs=0.01)

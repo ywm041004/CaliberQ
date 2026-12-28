@@ -10,9 +10,9 @@ def _selected_meaning(query: SemanticQuery, context: QueryContext) -> Meaning:
     resolution = context.registry.resolve_meaning(query.term, query.stage)
     if isinstance(resolution, UnknownTerm):
         raise ValueError("Unknown semantic term")
+    if query.selected_meaning_iri is None:
+        raise ValueError("Query requires explicit disambiguation")
     if isinstance(resolution, ClarifyRequired):
-        if query.selected_meaning_iri is None:
-            raise ValueError("Query requires explicit disambiguation")
         selected = next(
             (
                 candidate
@@ -24,7 +24,7 @@ def _selected_meaning(query: SemanticQuery, context: QueryContext) -> Meaning:
         if selected is None:
             raise ValueError("Selected meaning IRI is not a clarification candidate")
         return selected
-    if query.selected_meaning_iri not in (None, resolution.iri):
+    if query.selected_meaning_iri != resolution.iri:
         raise ValueError("Selected meaning IRI does not match the resolved term")
     return resolution
 
