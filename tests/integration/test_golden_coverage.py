@@ -59,22 +59,6 @@ def postgis_schema():
         )
         conn.execute(
             """
-            CREATE TABLE coverage_attribution_evidence (
-                evidence_id text NOT NULL,
-                geometry_version text NOT NULL,
-                previous_as_of date NOT NULL,
-                as_of date NOT NULL,
-                form text NOT NULL CHECK (form IN ('stock_loss', 'progress_gap')),
-                category text NOT NULL,
-                geom geometry(Geometry, 4490) NOT NULL,
-                PRIMARY KEY (
-                    evidence_id, geometry_version, previous_as_of, as_of, form, category
-                )
-            )
-            """
-        )
-        conn.execute(
-            """
             INSERT INTO scene (
                 scene_id, scene_kind, acquired_on, cloud, off_nadir,
                 quality_flags, product_level, geometry_version, geom
@@ -91,11 +75,12 @@ def postgis_schema():
         conn.execute(
             """
             INSERT INTO coverage_attribution_evidence (
-                evidence_id, geometry_version, previous_as_of, as_of,
+                evidence_id, spec_version, geometry_version, previous_as_of, as_of,
                 form, category, geom
             ) VALUES
             (
-                %(outside_id)s, 'geometry-v1', %(previous_as_of)s, %(as_of)s,
+                %(outside_id)s, %(spec_version)s, 'geometry-v1',
+                %(previous_as_of)s, %(as_of)s,
                 'progress_gap', 'outside_window',
                 ST_GeomFromText(
                     'POLYGON((120.01 30.01,120.02 30.01,120.02 30.02,120.01 30.02,120.01 30.01))',
@@ -103,7 +88,8 @@ def postgis_schema():
                 )
             ),
             (
-                %(unplanned_id)s, 'geometry-v1', %(previous_as_of)s, %(as_of)s,
+                %(unplanned_id)s, %(spec_version)s, 'geometry-v1',
+                %(previous_as_of)s, %(as_of)s,
                 'progress_gap', 'unplanned',
                 ST_GeomFromText(
                     'POLYGON((120 30.01,120.01 30.01,120.01 30.02,120 30.02,120 30.01))',
@@ -114,6 +100,7 @@ def postgis_schema():
             {
                 "outside_id": OUTSIDE_EVIDENCE_ID,
                 "unplanned_id": UNPLANNED_EVIDENCE_ID,
+                "spec_version": "coverage-v1",
                 "previous_as_of": PREVIOUS_AS_OF,
                 "as_of": AS_OF,
             },
@@ -271,6 +258,43 @@ def test_unclosed_residual_is_disclosed_without_inventing_a_reason(
     assert "outside_window" not in answer.conclusion
     assert [bucket.category for bucket in answer.reason_buckets] == ["unplanned"]
     assert answer.evidence_ids == (UNPLANNED_EVIDENCE_ID,)
+    assert answer.numeric_violations == ()
+
+
+def test_other_spec_evidence_cannot_change_buckets_residual_closure_or_ids(
+    postgis_schema,
+) -> None:
+    postgis_schema.execute("DELETE FROM coverage_attribution_evidence")
+    postgis_schema.execute(
+        """
+        INSERT INTO coverage_attribution_evidence (
+            evidence_id, spec_version, geometry_version, previous_as_of, as_of,
+            form, category, geom
+        ) VALUES (
+            'evidence-other-spec', 'coverage-v2-decoy', 'geometry-v1',
+            %(previous_as_of)s, %(as_of)s, 'progress_gap', 'unplanned',
+            ST_GeomFromText(
+                'POLYGON((120 30.01,120.02 30.01,120.02 30.02,120 30.02,120 30.01))',
+                4490
+            )
+        )
+        """,
+        {"previous_as_of": PREVIOUS_AS_OF, "as_of": AS_OF},
+    )
+    context = QueryContext(
+        conn=postgis_schema, spec=area_spec(), registry=DEFAULT_REGISTRY
+    )
+
+    answer = answer_coverage_comparison(golden_query(), context)
+
+    assert answer.conclusion is not None
+    assert (
+        [bucket.category for bucket in answer.reason_buckets],
+        answer.residual_km2 > 2.0,
+        "未能完全解释" in answer.conclusion,
+        "原因已闭合" not in answer.conclusion,
+        answer.evidence_ids,
+    ) == ([], True, True, True, ())
     assert answer.numeric_violations == ()
 
 

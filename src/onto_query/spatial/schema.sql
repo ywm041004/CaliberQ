@@ -28,3 +28,35 @@ CREATE TABLE coverage_snapshot (
     overlap_area_km2 double precision NOT NULL,
     geom geometry(Geometry, 4490)
 );
+
+CREATE TABLE coverage_attribution_evidence (
+    evidence_id text NOT NULL,
+    spec_version text NOT NULL,
+    geometry_version text NOT NULL,
+    previous_as_of date NOT NULL,
+    as_of date NOT NULL,
+    form text NOT NULL CHECK (form IN ('stock_loss', 'progress_gap')),
+    category text NOT NULL,
+    geom geometry(Geometry, 4490) NOT NULL,
+    CHECK (previous_as_of <= as_of),
+    PRIMARY KEY (
+        evidence_id,
+        spec_version,
+        geometry_version,
+        previous_as_of,
+        as_of,
+        form,
+        category
+    )
+);
+
+CREATE INDEX coverage_attribution_evidence_lookup
+ON coverage_attribution_evidence (
+    spec_version,
+    geometry_version,
+    previous_as_of,
+    as_of,
+    form,
+    evidence_id,
+    category
+);

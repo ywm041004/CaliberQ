@@ -25,7 +25,8 @@ from onto_query.sqlguard.gateway import assert_read_only_select
 ATTRIBUTION_EVIDENCE_SQL = """
 SELECT category, ST_AsEWKT(geom) AS geom, evidence_id
 FROM coverage_attribution_evidence
-WHERE geometry_version = %(geometry_version)s
+WHERE spec_version = %(spec_version)s
+  AND geometry_version = %(geometry_version)s
   AND previous_as_of = %(previous_as_of)s
   AND as_of = %(as_of)s
   AND form = %(form)s
@@ -80,6 +81,7 @@ def _registered_evidence_rows(
     rows = context.conn.execute(
         ATTRIBUTION_EVIDENCE_SQL,
         {
+            "spec_version": context.spec.version,
             "geometry_version": result.snapshot.geometry_version,
             "previous_as_of": query.previous_as_of,
             "as_of": query.as_of,
