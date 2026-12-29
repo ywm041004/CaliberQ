@@ -91,6 +91,19 @@
       line-height: 1.65;
     }
     .hint { margin: 9px 0 16px; color: var(--muted); font-size: 12px; }
+    .mode-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 18px; padding: 4px; border-radius: 10px; background: #edf2f7; }
+    .mode-tab { padding: 8px 10px; border: 0; border-radius: 7px; color: var(--muted); background: transparent; font-size: 13px; }
+    .mode-tab.active { color: var(--navy); background: #fff; box-shadow: 0 2px 8px rgba(18,48,74,.10); font-weight: 700; }
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+    .form-grid label { color: var(--muted); font-size: 12px; }
+    .form-grid input, .form-grid select {
+      width: 100%; margin-top: 5px; padding: 9px 10px;
+      border: 1px solid #bdccda; border-radius: 8px; background: #fff; color: var(--ink);
+    }
+    .form-grid .wide { grid-column: 1 / -1; }
+    .sql-details { margin-top: 16px; }
+    .sql-details summary { cursor: pointer; color: var(--blue); font-size: 13px; }
+    .sql-details pre { max-height: 260px; overflow: auto; padding: 12px; border-radius: 8px; background: #122232; color: #d6e6f5; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
     .actions { display: grid; gap: 10px; }
     .btn {
       min-height: 42px;
@@ -203,6 +216,11 @@
     <div class="layout">
       <section class="card query-card" aria-labelledby="queryTitle">
         <h3 class="card-title" id="queryTitle">提问</h3>
+        <div class="mode-tabs" role="tablist" aria-label="查询模式">
+          <button class="mode-tab active" id="demoModeButton" type="button" role="tab" aria-selected="true">黄金演示</button>
+          <button class="mode-tab" id="liveModeButton" type="button" role="tab" aria-selected="false">实时连库</button>
+        </div>
+        <div id="demoForm">
         <label class="field-label" for="questionInput">业务问题</label>
         <textarea id="questionInput" aria-describedby="questionHint">package 1–3 累计有效覆盖相比上期怎么变了，主要原因是什么？</textarea>
         <p class="hint" id="questionHint">本地黄金演示仅支持该示例问题；按 Ctrl + Enter 开始问数。</p>
@@ -215,13 +233,38 @@
           <button class="chip" id="exampleCoverage" type="button">覆盖变化</button>
           <button class="chip" id="exampleMonth" type="button">“月”的两种含义</button>
         </div>
+        </div>
+
+        <div id="liveForm" hidden>
+          <div class="form-grid">
+            <label>开始日期<input id="liveFrom" type="date" value="2026-12-01"></label>
+            <label>结束日期<input id="liveTo" type="date" value="2026-12-08"></label>
+            <label>云量上限（%）<input id="liveCloud" type="number" value="20" min="0" max="100" step="1"></label>
+            <label>分辨率上限（米）<input id="liveResolution" type="number" value="1" min="0.01" max="100" step="0.1"></label>
+            <label>供应商
+              <select id="liveProvider">
+                <option value="CGST">CGST</option>
+                <option value="LASAC">LASAC</option>
+                <option value="SpaceWill">SpaceWill</option>
+                <option value="21AT">21AT</option>
+                <option value="">全部</option>
+              </select>
+            </label>
+            <label>返回行数<input id="liveLimit" type="number" value="20" min="1" max="200" step="1"></label>
+            <label class="wide">区划编码（可选）<input id="liveRegion" type="text" placeholder="例如：500000"></label>
+          </div>
+          <div class="actions">
+            <button class="btn btn-primary" id="runLiveQuery" type="button">查询真实业务库</button>
+          </div>
+          <p class="hint">只读 ry-cloud · 参数化 SQL · 时间窗不超过 92 天 · 不返回猜测结果</p>
+        </div>
         <div class="status-line" id="statusLine" role="status" aria-live="polite">可以开始提问。</div>
       </section>
 
       <section class="card result-card" aria-labelledby="resultTitle">
         <div class="result-header">
           <h3 id="resultTitle">回答与依据</h3>
-          <span class="source-badge">PostGIS · 演示数据</span>
+          <span class="source-badge" id="sourceBadge">PostGIS · 演示数据</span>
         </div>
 
         <div class="empty" id="emptyState">
@@ -273,6 +316,32 @@
           </div>
         </div>
 
+        <div id="liveResultContent" hidden>
+          <div class="metrics" aria-label="实时查询汇总">
+            <div class="metric"><div class="metric-label">命中记录</div><div class="metric-value" id="liveSceneCount">—</div></div>
+            <div class="metric"><div class="metric-label">去重景号</div><div class="metric-value" id="liveFilenameCount">—</div></div>
+            <div class="metric metric-total"><div class="metric-label">融合覆盖面积</div><div class="metric-value" id="liveCoverageArea">—</div></div>
+            <div class="metric"><div class="metric-label">返回记录</div><div class="metric-value" id="liveTotalCount">—</div></div>
+          </div>
+          <div class="section">
+            <h4>真实业务记录</h4>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>景号 / 时间</th><th>类型</th><th>分辨率</th><th>云量</th><th>供应商</th><th>实体</th></tr></thead>
+                <tbody id="liveRows"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="section">
+            <h4>查询范围</h4>
+            <div class="meta-value" id="liveFilters">—</div>
+            <details class="sql-details">
+              <summary>查看服务端只读 SQL</summary>
+              <pre id="liveSqlText"></pre>
+            </details>
+          </div>
+        </div>
+
         <div id="clarificationContent" hidden>
           <div class="section" style="margin-top: 0">
             <h4>“月”有多个业务含义，需要先确认</h4>
@@ -284,13 +353,13 @@
       </section>
     </div>
 
-    <footer class="footer">数据来自本地 FastAPI 接口 · 不连接真实业务库 · 不保存查询结果</footer>
+    <footer class="footer">数据来自本地 FastAPI 与 ry-cloud 只读接口 · 不保存查询结果</footer>
   </main>
 
   <script>
     const GOLDEN_QUESTION = "package 1–3 累计有效覆盖相比上期怎么变了，主要原因是什么？";
     const byId = (id) => document.getElementById(id);
-    const viewIds = ["emptyState", "loadingState", "errorState", "resultContent", "clarificationContent"];
+    const viewIds = ["emptyState", "loadingState", "errorState", "resultContent", "clarificationContent", "liveResultContent"];
 
     function showOnly(id) {
       viewIds.forEach((viewId) => { byId(viewId).hidden = viewId !== id; });
@@ -300,6 +369,86 @@
       byId("runQuery").disabled = busy;
       byId("runClarification").disabled = busy;
       byId("fillGolden").disabled = busy;
+      byId("runLiveQuery").disabled = busy;
+    }
+
+    function setMode(mode) {
+      const live = mode === "live";
+      byId("liveForm").hidden = !live;
+      byId("demoForm").hidden = live;
+      byId("liveModeButton").classList.toggle("active", live);
+      byId("demoModeButton").classList.toggle("active", !live);
+      byId("liveModeButton").setAttribute("aria-selected", String(live));
+      byId("demoModeButton").setAttribute("aria-selected", String(!live));
+      byId("sourceBadge").textContent = live ? "ry-cloud · 只读" : "PostGIS · 演示数据";
+      showOnly("emptyState");
+      byId("statusLine").textContent = live ? "设置条件后查询真实业务库。" : "可以开始提问。";
+    }
+
+    function renderLive(data) {
+      byId("liveSceneCount").textContent = data.summary.scene_count.toLocaleString();
+      byId("liveFilenameCount").textContent = data.summary.filename_count.toLocaleString();
+      byId("liveCoverageArea").textContent = formatArea(data.summary.coverage_area_km2);
+      byId("liveTotalCount").textContent = data.total_count.toLocaleString();
+      byId("liveFilters").textContent = JSON.stringify(data.filters);
+      byId("liveSqlText").textContent = `${data.sql.summary}\n\n${data.sql.rows}`;
+      const rows = byId("liveRows");
+      rows.replaceChildren();
+      data.rows.forEach((record) => {
+        const row = document.createElement("tr");
+        const filename = document.createElement("td");
+        filename.textContent = `${record.filename}\n${record.scenetime}`;
+        filename.style.overflowWrap = "anywhere";
+        filename.style.whiteSpace = "pre-line";
+        const datatype = document.createElement("td");
+        datatype.textContent = record.datatype;
+        const resolution = document.createElement("td");
+        resolution.textContent = record.resolution;
+        const cloud = document.createElement("td");
+        cloud.textContent = record.cloud;
+        const provider = document.createElement("td");
+        provider.textContent = record.provider;
+        const entity = document.createElement("td");
+        entity.textContent = record.entity;
+        row.append(filename, datatype, resolution, cloud, provider, entity);
+        rows.append(row);
+      });
+      showOnly("liveResultContent");
+    }
+
+    async function runLiveQuery() {
+      setBusy(true);
+      byId("statusLine").textContent = "正在查询 ry-cloud…";
+      showOnly("loadingState");
+      const provider = byId("liveProvider").value;
+      const region = byId("liveRegion").value.trim();
+      const payload = {
+        from_date: byId("liveFrom").value,
+        to_date: byId("liveTo").value,
+        cloud_max: Number(byId("liveCloud").value),
+        resolution_min: 0,
+        resolution_max: Number(byId("liveResolution").value),
+        providers: provider ? [provider] : [],
+        region_code: region || null,
+        limit: Number(byId("liveLimit").value),
+        geometry_source: "boundnocld"
+      };
+      try {
+        const response = await fetch("/live/metadata", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || `服务返回 ${response.status}`);
+        renderLive(data);
+        byId("statusLine").textContent = "实时查询完成，结果来自 ry-cloud。";
+      } catch (error) {
+        showError(error.message || "实时查询服务暂时不可用。");
+        byId("statusLine").textContent = "实时查询失败，未返回猜测结果。";
+      } finally {
+        setBusy(false);
+      }
     }
 
     function formatArea(value) {
@@ -408,6 +557,9 @@
 
     byId("runQuery").addEventListener("click", runQuery);
     byId("runClarification").addEventListener("click", runClarification);
+    byId("runLiveQuery").addEventListener("click", runLiveQuery);
+    byId("liveModeButton").addEventListener("click", () => setMode("live"));
+    byId("demoModeButton").addEventListener("click", () => setMode("demo"));
     byId("fillGolden").addEventListener("click", () => {
       byId("questionInput").value = GOLDEN_QUESTION;
       byId("questionInput").focus();

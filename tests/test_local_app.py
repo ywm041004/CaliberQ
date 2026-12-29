@@ -1,3 +1,6 @@
+from pathlib import Path
+
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.local_app import GOLDEN_QUESTION, app
@@ -14,6 +17,9 @@ def test_index_serves_independent_interactive_frontend():
     assert "questionInput" in response.text
     assert "runQuery" in response.text
     assert "runClarification" in response.text
+    assert "liveModeButton" in response.text
+    assert "runLiveQuery" in response.text
+    assert "liveResultContent" in response.text
 
 
 def test_health_is_public_and_has_no_db_dependency():
@@ -63,3 +69,23 @@ def test_demo_rejects_non_golden_question():
         json={"question": "随便给一个数字"},
     )
     assert response.status_code == 400
+
+
+@pytest.mark.skipif(
+    not Path(".env.rycloud.local").exists(),
+    reason="requires dedicated read-only ry-cloud credentials",
+)
+def test_live_metadata_endpoint_returns_real_business_rows():
+    response = client.post(
+        "/live/metadata",
+        json={"providers": ["CGST"], "limit": 3},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["rows"]
+    assert len(data["rows"]) <= 3
+    assert data["summary"]["scene_count"] >= len(data["rows"])
+    assert data["summary"]["coverage_area_km2"] >= 0
+    assert data["total_count"] >= len(data["rows"])
+    assert data["sql"]["rows"].lstrip().startswith("SELECT")
+    assert data["filters"]["providers"] == ["CGST"]

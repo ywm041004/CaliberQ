@@ -39,6 +39,15 @@ def main():
         assert "已选择" in page.locator("#selectionNote").inner_text()
         page.screenshot(path=str(ARTIFACTS / "caliberq-clarification.png"), full_page=True)
 
+        page.click("#liveModeButton")
+        page.click("#runLiveQuery")
+        page.wait_for_selector("#liveResultContent", state="visible")
+        assert page.locator("#liveRows tr").count() > 0
+        assert page.locator("#liveSceneCount").inner_text() != "0"
+        live_rows = page.locator("#liveRows tr").count()
+        page.screenshot(path=str(ARTIFACTS / "caliberq-live-query.png"), full_page=True)
+
+        page.click("#demoModeButton")
         page.locator("#questionInput").fill("随便给一个数字")
         page.click("#runQuery")
         page.wait_for_selector("#errorState", state="visible")
@@ -50,10 +59,12 @@ def main():
             "total": total,
             "reason_rows": 2,
             "clarification_candidates": 2,
+            "live_rows": live_rows,
             "error_state": True,
             "screenshots": [
                 str(ARTIFACTS / "caliberq-query-result.png"),
                 str(ARTIFACTS / "caliberq-clarification.png"),
+                str(ARTIFACTS / "caliberq-live-query.png"),
                 str(ARTIFACTS / "caliberq-error-state.png"),
             ],
         }, ensure_ascii=False))

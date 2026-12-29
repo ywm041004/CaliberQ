@@ -14,6 +14,7 @@ from psycopg import sql
 from pydantic import BaseModel
 
 from onto_query.answer.coverage import answer_coverage_comparison
+from onto_query.live.metadata import LiveFilters, query_live_metadata
 from onto_query.ontology.identity import canonical_spec_fingerprint
 from onto_query.ontology.types import AreaMetricSpec, DateRange
 from onto_query.semantic.query import QueryContext, SemanticQuery
@@ -220,3 +221,13 @@ def clarification(term: str = "月"):
             ],
         },
     }
+
+
+@app.post("/live/metadata")
+def live_metadata(filters: LiveFilters):
+    try:
+        return query_live_metadata(filters)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(status_code=500, detail="实时查询失败（已脱敏）") from None
