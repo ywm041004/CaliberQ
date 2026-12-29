@@ -218,7 +218,7 @@
         <h3 class="card-title" id="queryTitle">提问</h3>
         <div class="mode-tabs" role="tablist" aria-label="查询模式">
           <button class="mode-tab active" id="demoModeButton" type="button" role="tab" aria-selected="true">黄金演示</button>
-          <button class="mode-tab" id="liveModeButton" type="button" role="tab" aria-selected="false">实时连库</button>
+          <button class="mode-tab" id="liveModeButton" type="button" role="tab" aria-selected="false">自然语言问数</button>
         </div>
         <div id="demoForm">
         <label class="field-label" for="questionInput">业务问题</label>
@@ -236,26 +236,35 @@
         </div>
 
         <div id="liveForm" hidden>
-          <div class="form-grid">
-            <label>开始日期<input id="liveFrom" type="date" value="2026-12-01"></label>
-            <label>结束日期<input id="liveTo" type="date" value="2026-12-08"></label>
-            <label>云量上限（%）<input id="liveCloud" type="number" value="20" min="0" max="100" step="1"></label>
-            <label>分辨率上限（米）<input id="liveResolution" type="number" value="1" min="0.01" max="100" step="0.1"></label>
-            <label>供应商
-              <select id="liveProvider">
-                <option value="CGST">CGST</option>
-                <option value="LASAC">LASAC</option>
-                <option value="SpaceWill">SpaceWill</option>
-                <option value="21AT">21AT</option>
-                <option value="">全部</option>
-              </select>
-            </label>
-            <label>返回行数<input id="liveLimit" type="number" value="20" min="1" max="200" step="1"></label>
-            <label class="wide">区划编码（可选）<input id="liveRegion" type="text" placeholder="例如：500000"></label>
-          </div>
+          <label class="field-label" for="naturalQueryInput">业务问题</label>
+          <textarea id="naturalQueryInput" aria-describedby="naturalHint">26年8月份元数据有多少</textarea>
+          <p class="hint" id="naturalHint">支持如“26年8月份元数据有多少”“26年8月份覆盖面积是多少”“26年8月云量小于20分辨率1米以内的CGST数据有多少”。按 Ctrl + Enter 开始问数。</p>
           <div class="actions">
-            <button class="btn btn-primary" id="runLiveQuery" type="button">查询真实业务库</button>
+            <button class="btn btn-primary" id="runNaturalQuery" type="button">开始问数</button>
           </div>
+          <details class="sql-details" style="margin-top: 12px">
+            <summary>高级筛选（表单查询，非自然语言）</summary>
+            <div class="form-grid" style="margin-top: 10px">
+              <label>开始日期<input id="liveFrom" type="date" value="2026-12-01"></label>
+              <label>结束日期<input id="liveTo" type="date" value="2026-12-08"></label>
+              <label>云量上限（%）<input id="liveCloud" type="number" value="20" min="0" max="100" step="1"></label>
+              <label>分辨率上限（米）<input id="liveResolution" type="number" value="1" min="0.01" max="100" step="0.1"></label>
+              <label>供应商
+                <select id="liveProvider">
+                  <option value="CGST">CGST</option>
+                  <option value="LASAC">LASAC</option>
+                  <option value="SpaceWill">SpaceWill</option>
+                  <option value="21AT">21AT</option>
+                  <option value="">全部</option>
+                </select>
+              </label>
+              <label>返回行数<input id="liveLimit" type="number" value="20" min="1" max="200" step="1"></label>
+              <label class="wide">区划编码（可选）<input id="liveRegion" type="text" placeholder="例如：500000"></label>
+            </div>
+            <div class="actions">
+              <button class="btn btn-secondary" id="runLiveQuery" type="button">按条件查询</button>
+            </div>
+          </details>
           <p class="hint">只读 ry-cloud · 参数化 SQL · 时间窗不超过 92 天 · 不返回猜测结果</p>
         </div>
         <div class="status-line" id="statusLine" role="status" aria-live="polite">可以开始提问。</div>
@@ -370,6 +379,7 @@
       byId("runClarification").disabled = busy;
       byId("fillGolden").disabled = busy;
       byId("runLiveQuery").disabled = busy;
+      byId("runNaturalQuery").disabled = busy;
     }
 
     function setMode(mode) {
@@ -380,9 +390,49 @@
       byId("demoModeButton").classList.toggle("active", !live);
       byId("liveModeButton").setAttribute("aria-selected", String(live));
       byId("demoModeButton").setAttribute("aria-selected", String(!live));
-      byId("sourceBadge").textContent = live ? "ry-cloud · 只读" : "PostGIS · 演示数据";
+      byId("sourceBadge").textContent = live ? "ry-cloud · 自然语言只读" : "PostGIS · 演示数据";
       showOnly("emptyState");
-      byId("statusLine").textContent = live ? "设置条件后查询真实业务库。" : "可以开始提问。";
+      byId("statusLine").textContent = live ? "输入业务问题，开始自然语言问数。" : "可以开始提问。";
+    }
+
+    async function runNaturalQuery() {
+      const question = byId("naturalQueryInput").value.trim();
+      if (!question) {
+        showError("请先输入业务问题。");
+        return;
+      }
+      setBusy(true);
+      byId("statusLine").textContent = "正在解析并查询…";
+      showOnly("loadingState");
+      try {
+        const response = await fetch("/live/natural-query", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || `服务返回 ${response.status}`);
+        const mapped = {
+          summary: {
+            scene_count: data.summary.scene_count,
+            filename_count: data.summary.filename_count,
+            coverage_area_km2: data.summary.coverage_area_km2,
+          },
+          total_count: data.value,
+          rows: [],
+          filters: data.filters,
+          sql: data.sql,
+          natural: true,
+          conclusion: data.conclusion,
+        };
+        renderLive(mapped);
+        byId("statusLine").textContent = "问数完成，结果来自 ry-cloud。";
+      } catch (error) {
+        showError(error.message || "自然语言查询服务暂时不可用。");
+        byId("statusLine").textContent = "问数失败，未返回猜测结果。";
+      } finally {
+        setBusy(false);
+      }
     }
 
     function renderLive(data) {
@@ -390,11 +440,21 @@
       byId("liveFilenameCount").textContent = data.summary.filename_count.toLocaleString();
       byId("liveCoverageArea").textContent = formatArea(data.summary.coverage_area_km2);
       byId("liveTotalCount").textContent = data.total_count.toLocaleString();
+      if (data.natural) {
+        byId("liveSceneCount").textContent = Number(data.total_count).toLocaleString();
+        byId("liveFilenameCount").textContent = data.summary.filename_count.toLocaleString();
+        byId("liveCoverageArea").textContent = formatArea(data.summary.coverage_area_km2);
+        byId("liveTotalCount").textContent = Number(data.total_count).toLocaleString();
+        byId("conclusionText").textContent = data.conclusion;
+        byId("conclusionText").parentElement.hidden = false;
+      } else {
+        byId("conclusionText").parentElement.hidden = true;
+      }
       byId("liveFilters").textContent = JSON.stringify(data.filters);
       byId("liveSqlText").textContent = `${data.sql.summary}\n\n${data.sql.rows}`;
       const rows = byId("liveRows");
       rows.replaceChildren();
-      data.rows.forEach((record) => {
+      (data.rows || []).forEach((record) => {
         const row = document.createElement("tr");
         const filename = document.createElement("td");
         filename.textContent = `${record.filename}\n${record.scenetime}`;
@@ -558,6 +618,10 @@
     byId("runQuery").addEventListener("click", runQuery);
     byId("runClarification").addEventListener("click", runClarification);
     byId("runLiveQuery").addEventListener("click", runLiveQuery);
+    byId("runNaturalQuery").addEventListener("click", runNaturalQuery);
+    byId("naturalQueryInput").addEventListener("keydown", (event) => {
+      if (event.ctrlKey && event.key === "Enter") runNaturalQuery();
+    });
     byId("liveModeButton").addEventListener("click", () => setMode("live"));
     byId("demoModeButton").addEventListener("click", () => setMode("demo"));
     byId("fillGolden").addEventListener("click", () => {

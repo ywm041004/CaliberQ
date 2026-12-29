@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from onto_query.answer.coverage import answer_coverage_comparison
 from onto_query.live.metadata import LiveFilters, query_live_metadata
+from onto_query.live.natural import execute_natural_query
 from onto_query.ontology.identity import canonical_spec_fingerprint
 from onto_query.ontology.types import AreaMetricSpec, DateRange
 from onto_query.semantic.query import QueryContext, SemanticQuery
@@ -231,3 +232,17 @@ def live_metadata(filters: LiveFilters):
         raise HTTPException(status_code=400, detail=str(exc)) from None
     except Exception:
         raise HTTPException(status_code=500, detail="实时查询失败（已脱敏）") from None
+
+
+class NaturalQueryRequest(BaseModel):
+    question: str
+
+
+@app.post("/live/natural-query")
+def natural_query(request: NaturalQueryRequest):
+    try:
+        return execute_natural_query(request.question)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except Exception:
+        raise HTTPException(status_code=500, detail="自然语言查询失败（已脱敏）") from None

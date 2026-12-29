@@ -75,6 +75,21 @@ def test_demo_rejects_non_golden_question():
     not Path(".env.rycloud.local").exists(),
     reason="requires dedicated read-only ry-cloud credentials",
 )
+def test_live_natural_query_endpoint_parses_and_executes():
+    response = client.post(
+        "/live/natural-query",
+        json={"question": "26年8月份元数据有多少"},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["metric"] == "scene_count"
+    assert data["value"] >= 0
+    assert data["unit"] == "景"
+    assert data["filters"]["from_date"] == "2026-08-01"
+    assert data["filters"]["to_date"] == "2026-09-01"
+    assert "sat_image_metadata" in data["sql"]["summary"]
+
+
 def test_live_metadata_endpoint_returns_real_business_rows():
     response = client.post(
         "/live/metadata",

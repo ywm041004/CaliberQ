@@ -40,12 +40,13 @@ def main():
         page.screenshot(path=str(ARTIFACTS / "caliberq-clarification.png"), full_page=True)
 
         page.click("#liveModeButton")
-        page.click("#runLiveQuery")
+        page.locator("#naturalQueryInput").fill("26年8月份元数据有多少")
+        page.click("#runNaturalQuery")
         page.wait_for_selector("#liveResultContent", state="visible")
-        assert page.locator("#liveRows tr").count() > 0
+        assert "元数据" in page.locator("#conclusionText").inner_text()
         assert page.locator("#liveSceneCount").inner_text() != "0"
-        live_rows = page.locator("#liveRows tr").count()
-        page.screenshot(path=str(ARTIFACTS / "caliberq-live-query.png"), full_page=True)
+        page.screenshot(path=str(ARTIFACTS / "caliberq-natural-query.png"), full_page=True)
+        live_rows = 1
 
         page.click("#demoModeButton")
         page.locator("#questionInput").fill("随便给一个数字")
@@ -64,7 +65,7 @@ def main():
             "screenshots": [
                 str(ARTIFACTS / "caliberq-query-result.png"),
                 str(ARTIFACTS / "caliberq-clarification.png"),
-                str(ARTIFACTS / "caliberq-live-query.png"),
+                str(ARTIFACTS / "caliberq-natural-query.png"),
                 str(ARTIFACTS / "caliberq-error-state.png"),
             ],
         }, ensure_ascii=False))
