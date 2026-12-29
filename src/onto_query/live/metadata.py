@@ -5,7 +5,11 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from onto_query.live.connection import connect_business
+from onto_query.ontology.semantics import load_business_semantics
 from onto_query.sqlguard.gateway import assert_read_only_select
+
+
+_BUSINESS_SEMANTICS = load_business_semantics()
 
 
 class LiveFilters(BaseModel):
@@ -46,7 +50,7 @@ def _where(filters: LiveFilters) -> tuple[str, dict]:
         "valid = 1",
         "scenetime >= %(from_date)s",
         "scenetime < %(to_date)s",
-        "COALESCE(realcloud, cloud) <= %(cloud_max)s",
+        f"{_BUSINESS_SEMANTICS.by_key('cloud').sql_expression} <= %(cloud_max)s",
         "resolution > %(resolution_min)s",
         "resolution <= %(resolution_max)s",
     ]
@@ -69,16 +73,22 @@ def _where(filters: LiveFilters) -> tuple[str, dict]:
         )
         params["region_code"] = filters.region_code
     if filters.has_entity is not None:
+        rule = _BUSINESS_SEMANTICS.by_key("entity")
         if filters.has_entity:
-            clauses.append("entity NOT IN (0, 10)")
+            clauses.append(rule.sql_true)
         else:
-            clauses.append("entity IN (0, 10)")
+            clauses.append(rule.sql_false)
     return " AND ".join(clauses), params
 
 
 def build_queries(filters: LiveFilters) -> tuple[str, str]:
     where, params = _where(filters)
-    geometry = "COALESCE(boundnocld, bound)" if filters.geometry_source == "boundnocld" else "bound"
+    geometry_rule = _BUSINESS_SEMANTICS.by_key("geometry")
+    geometry = (
+        geometry_rule.sql_expression
+        if filters.geometry_source == "boundnocld"
+        else "bound"
+    )
     if filters.region_code:
         geometry = (
             "ST_Intersection(ST_MakeValid(COALESCE(boundnocld, bound)), "
@@ -127,11 +137,7 @@ def query_live_metadata(filters: LiveFilters) -> dict:
         "area_nocld_sq_km", "total_count",
     )
     records = [dict(zip(columns, row)) for row in rows]
-    semantics = {
-        "cloud": "优先使用 realcloud（勾云后云量），未勾云时采用 cloud（未勾云云量）",
-        "entity": "entity 为 0 或 10 表示无实体，其他值表示有实体",
-        "geometry": "优先使用 boundnocld（勾云后无云范围），无则使用 bound（四至范围）",
-    }
+    semantics = _BUSINESS_SEMANTICS.as_dict()
     return {
         "summary": {
             "scene_count": scene_count,

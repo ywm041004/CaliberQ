@@ -1,0 +1,21 @@
+version: 1.0.0
+name: business-semantics
+title: 业务语义与口径约束
+description: 遥感影像元数据查询的权威业务语义定义，作为自然语言解析和 SQL 生成的唯一事实源。
+rules:
+  - key: cloud
+    title: 云量口径
+    definition: 优先使用 realcloud（勾云后云量）；未勾云时采用 cloud（未勾云云量）。
+    sql_expression: COALESCE(realcloud, cloud)
+    applies_to: sat_image_metadata
+  - key: entity
+    title: 实体口径
+    definition: entity 为 0 或 10 表示无实体，其他值表示有实体。
+    sql_true: entity NOT IN (0, 10)
+    sql_false: entity IN (0, 10)
+    applies_to: sat_image_metadata
+  - key: geometry
+    title: 几何口径
+    definition: 优先使用 boundnocld（勾云后无云范围）；无则使用 bound（四至范围）。
+    sql_expression: COALESCE(boundnocld, bound)
+    applies_to: sat_image_metadata

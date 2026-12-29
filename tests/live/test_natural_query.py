@@ -49,7 +49,9 @@ def test_parse_entity_semantics():
 def test_real_natural_query_with_entity_filter():
     result = execute_natural_query("26年8月份有实体的元数据有多少")
     assert result["filters"]["has_entity"] is True
-    assert result["semantics"]["entity"] == "entity 为 0 或 10 表示无实体，其他值表示有实体"
+    assert "0 或 10" in result["semantics"]["entity"]
+    assert "无实体" in result["semantics"]["entity"]
+    assert "有实体" in result["semantics"]["entity"]
     assert "entity NOT IN (0, 10)" in result["sql"]["summary"]
     assert result["value"] >= 0
 
