@@ -33,6 +33,13 @@ def test_generated_live_sql_is_read_only_and_parameterized():
     not Path(".env.rycloud.local").exists(),
     reason="requires dedicated read-only ry-cloud credentials",
 )
+def test_live_filters_entity_semantics():
+    with_entity = LiveFilters(has_entity=True)
+    without_entity = LiveFilters(has_entity=False)
+    assert "entity NOT IN (0, 10)" in build_queries(with_entity)[0]
+    assert "entity IN (0, 10)" in build_queries(without_entity)[0]
+
+
 def test_real_rycloud_query_returns_filtered_rows_and_summary():
     result = query_live_metadata(
         LiveFilters(

@@ -18,6 +18,7 @@ class LiveFilters(BaseModel):
     region_code: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,32}$")
     limit: int = 50
     geometry_source: Literal["boundnocld", "bound"] = "boundnocld"
+    has_entity: bool | None = None
 
     @model_validator(mode="after")
     def validate_business_range(self):
@@ -67,6 +68,11 @@ def _where(filters: LiveFilters) -> tuple[str, dict]:
             "WHERE region_code = %(region_code)s LIMIT 1)))"
         )
         params["region_code"] = filters.region_code
+    if filters.has_entity is not None:
+        if filters.has_entity:
+            clauses.append("entity NOT IN (0, 10)")
+        else:
+            clauses.append("entity IN (0, 10)")
     return " AND ".join(clauses), params
 
 
@@ -121,6 +127,11 @@ def query_live_metadata(filters: LiveFilters) -> dict:
         "area_nocld_sq_km", "total_count",
     )
     records = [dict(zip(columns, row)) for row in rows]
+    semantics = {
+        "cloud": "优先使用 realcloud（勾云后云量），未勾云时采用 cloud（未勾云云量）",
+        "entity": "entity 为 0 或 10 表示无实体，其他值表示有实体",
+        "geometry": "优先使用 boundnocld（勾云后无云范围），无则使用 bound（四至范围）",
+    }
     return {
         "summary": {
             "scene_count": scene_count,
@@ -130,5 +141,6 @@ def query_live_metadata(filters: LiveFilters) -> dict:
         "rows": records,
         "total_count": records[0]["total_count"] if records else 0,
         "filters": filters.model_dump(mode="json"),
+        "semantics": semantics,
         "sql": {"rows": rows_sql, "summary": summary_sql},
     }

@@ -39,6 +39,21 @@ def test_unknown_query_raises():
         parse_natural_query("随便说点什么")
 
 
+def test_parse_entity_semantics():
+    with_entity = parse_natural_query("26年8月份有实体的元数据有多少")
+    assert with_entity.has_entity is True
+    without_entity = parse_natural_query("26年8月份无实体的元数据有多少")
+    assert without_entity.has_entity is False
+
+
+def test_real_natural_query_with_entity_filter():
+    result = execute_natural_query("26年8月份有实体的元数据有多少")
+    assert result["filters"]["has_entity"] is True
+    assert result["semantics"]["entity"] == "entity 为 0 或 10 表示无实体，其他值表示有实体"
+    assert "entity NOT IN (0, 10)" in result["sql"]["summary"]
+    assert result["value"] >= 0
+
+
 def test_real_natural_query_august_2026_scene_count():
     result = execute_natural_query("26年8月份元数据有多少")
     assert result["metric"] == "scene_count"

@@ -19,6 +19,7 @@ class ParsedQuery:
     resolution_max: float = 100
     providers: tuple[str, ...] = ()
     region_code: str | None = None
+    has_entity: bool | None = None
     raw: str = ""
 
 
@@ -107,6 +108,12 @@ def parse_natural_query(text: str) -> ParsedQuery:
     cloud_max = _parse_cloud(text)
     resolution_max = _parse_resolution(text)
 
+    has_entity = None
+    if "有实体" in text:
+        has_entity = True
+    elif "无实体" in text:
+        has_entity = False
+
     return ParsedQuery(
         metric=metric,
         from_date=from_date,
@@ -114,6 +121,7 @@ def parse_natural_query(text: str) -> ParsedQuery:
         cloud_max=cloud_max,
         resolution_max=resolution_max,
         providers=providers,
+        has_entity=has_entity,
         raw=text,
     )
 
@@ -127,6 +135,7 @@ def execute_natural_query(text: str) -> dict:
         resolution_min=parsed.resolution_min,
         resolution_max=parsed.resolution_max,
         providers=parsed.providers,
+        has_entity=parsed.has_entity,
         limit=1,
     )
     result = query_live_metadata(filters)
@@ -143,6 +152,7 @@ def execute_natural_query(text: str) -> dict:
         "unit": unit,
         "conclusion": f"{parsed.raw}：{value} {unit}",
         "filters": result["filters"],
+        "semantics": result["semantics"],
         "summary": result["summary"],
         "sql": result["sql"],
     }

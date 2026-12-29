@@ -452,6 +452,9 @@
       }
       byId("liveFilters").textContent = JSON.stringify(data.filters);
       byId("liveSqlText").textContent = `${data.sql.summary}\n\n${data.sql.rows}`;
+      if (data.semantics) {
+        byId("liveFilters").textContent += `\n\n语义约束：\n${Object.entries(data.semantics).map(([k, v]) => `- ${k}: ${v}`).join("\n")}`;
+      }
       const rows = byId("liveRows");
       rows.replaceChildren();
       (data.rows || []).forEach((record) => {
