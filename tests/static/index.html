@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CaliberQ 智能问数</title>
+  <style>
+    :root {
+      --navy: #12304a;
+      --blue: #2f6fed;
+      --teal: #0c8f87;
+      --ink: #172b3a;
+      --muted: #637589;
+      --line: #dce5ee;
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --danger: #b63c3c;
+      --shadow: 0 12px 32px rgba(18, 48, 74, .08);
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: var(--bg);
+      font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+      line-height: 1.6;
+    }
+    button, textarea { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: wait; opacity: .58; }
+    button:focus-visible, textarea:focus-visible, .candidate:focus-visible {
+      outline: 3px solid rgba(47, 111, 237, .22);
+      outline-offset: 2px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 18px clamp(18px, 4vw, 52px);
+      color: #fff;
+      background: var(--navy);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      display: grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: var(--blue);
+      font-size: 22px;
+      font-weight: 800;
+    }
+    .brand h1 { margin: 0; font-size: 20px; letter-spacing: .02em; }
+    .brand p { margin: 2px 0 0; color: #c9d8e6; font-size: 12px; }
+    .env-badge, .source-badge {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .env-badge { color: #d9f5ef; background: rgba(20, 184, 166, .18); border: 1px solid rgba(20, 184, 166, .35); }
+    .source-badge { color: var(--teal); background: #e8f7f4; border: 1px solid #bfe7df; }
+    .page { max-width: 1440px; margin: 0 auto; padding: clamp(16px, 3vw, 36px); }
+    .intro { margin-bottom: 22px; }
+    .intro h2 { margin: 0 0 6px; font-size: clamp(22px, 3vw, 30px); color: var(--navy); }
+    .intro p { margin: 0; color: var(--muted); }
+    .layout { display: grid; grid-template-columns: minmax(310px, 390px) minmax(0, 1fr); gap: 22px; align-items: start; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+    }
+    .query-card { padding: 22px; position: sticky; top: 18px; }
+    .card-title { margin: 0 0 14px; color: var(--navy); font-size: 17px; }
+    .field-label { display: block; margin-bottom: 8px; font-weight: 700; font-size: 14px; }
+    textarea {
+      width: 100%;
+      min-height: 150px;
+      resize: vertical;
+      padding: 14px;
+      border: 1px solid #bdccda;
+      border-radius: 10px;
+      color: var(--ink);
+      background: #fbfdff;
+      line-height: 1.65;
+    }
+    .hint { margin: 9px 0 16px; color: var(--muted); font-size: 12px; }
+    .actions { display: grid; gap: 10px; }
+    .btn {
+      min-height: 42px;
+      padding: 10px 15px;
+      border: 1px solid transparent;
+      border-radius: 9px;
+      font-weight: 700;
+      transition: background .16s, border-color .16s;
+    }
+    .btn-primary { color: #fff; background: var(--blue); }
+    .btn-primary:hover:not(:disabled) { background: #245fd0; }
+    .btn-secondary { color: var(--navy); background: #fff; border-color: #bdccda; }
+    .btn-secondary:hover:not(:disabled) { background: #f1f6fb; border-color: #8fa6ba; }
+    .btn-quiet { color: var(--blue); background: #eef4ff; border-color: #d8e5ff; }
+    .examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .chip {
+      padding: 6px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: var(--muted);
+      background: #f8fafc;
+      font-size: 12px;
+    }
+    .chip:hover { color: var(--blue); border-color: #9dbcf5; }
+    .status-line { min-height: 24px; margin-top: 12px; color: var(--muted); font-size: 13px; }
+    .result-card { min-height: 560px; padding: 22px; }
+    .result-header { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 18px; }
+    .result-header h3 { margin: 0; color: var(--navy); font-size: 18px; }
+    .empty, .loading, .error-box { padding: 56px 20px; text-align: center; color: var(--muted); }
+    .empty-icon { font-size: 38px; color: #9fb2c4; margin-bottom: 12px; }
+    .empty h4 { margin: 0 0 8px; color: var(--navy); }
+    .spinner {
+      width: 34px; height: 34px; margin: 0 auto 14px;
+      border: 3px solid #d9e5f2; border-top-color: var(--blue);
+      border-radius: 50%; animation: spin .8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .error-box { color: var(--danger); }
+    .error-box strong { display: block; margin-bottom: 8px; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .metric { padding: 15px; border-radius: 12px; background: #f5f8fc; border: 1px solid #e2eaf2; }
+    .metric-label { color: var(--muted); font-size: 12px; }
+    .metric-value { margin-top: 7px; color: var(--navy); font-size: clamp(18px, 2.2vw, 24px); font-weight: 800; font-variant-numeric: tabular-nums; }
+    .metric-total { background: #eaf1ff; border-color: #c9dafe; }
+    .metric-total .metric-value { color: var(--blue); }
+    .conclusion {
+      margin: 0 0 18px;
+      padding: 16px 18px;
+      border-left: 4px solid var(--teal);
+      border-radius: 0 10px 10px 0;
+      background: #eff9f7;
+      color: #164c47;
+    }
+    .conclusion p { margin: 0; }
+    .section { margin-top: 20px; }
+    .section h4 { margin: 0 0 10px; color: var(--navy); font-size: 15px; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); }
+    th { color: var(--muted); background: #f5f8fb; font-weight: 700; }
+    tr:last-child td { border-bottom: 0; }
+    td.number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+    .meta-item { padding: 10px 0; border-bottom: 1px dashed var(--line); }
+    .meta-label { color: var(--muted); font-size: 12px; }
+    .meta-value { margin-top: 4px; font-size: 14px; overflow-wrap: anywhere; }
+    .candidate-list { display: grid; gap: 10px; }
+    .candidate {
+      width: 100%; padding: 14px; text-align: left;
+      border: 1px solid #c8d7e8; border-radius: 10px; background: #f8fbff;
+    }
+    .candidate:hover { border-color: var(--blue); background: #eef4ff; }
+    .candidate strong { display: block; color: var(--navy); margin-bottom: 5px; }
+    .candidate small { display: block; color: var(--muted); margin-top: 6px; overflow-wrap: anywhere; }
+    .selection-note { margin-top: 12px; color: var(--teal); font-size: 13px; }
+    .footer { margin-top: 22px; color: var(--muted); font-size: 12px; text-align: center; }
+    @media (max-width: 980px) {
+      .layout { grid-template-columns: 1fr; }
+      .query-card { position: static; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 560px) {
+      .topbar { align-items: flex-start; }
+      .brand p { display: none; }
+      .page { padding: 14px; }
+      .query-card, .result-card { padding: 16px; }
+      .meta { grid-template-columns: 1fr; }
+      .result-header { align-items: flex-start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">Q</div>
+      <div>
+        <h1>CaliberQ 智能问数</h1>
+        <p>本体语义 · 确定性计算 · 结果可追溯</p>
+      </div>
+    </div>
+    <span class="env-badge">本地演示</span>
+  </header>
+
+  <main class="page">
+    <section class="intro">
+      <h2>用业务语言提问，用口径回答</h2>
+      <p>每个数字都来自 PostGIS 查询结果；歧义先澄清，无依据不回答。</p>
+    </section>
+
+    <div class="layout">
+      <section class="card query-card" aria-labelledby="queryTitle">
+        <h3 class="card-title" id="queryTitle">提问</h3>
+        <label class="field-label" for="questionInput">业务问题</label>
+        <textarea id="questionInput" aria-describedby="questionHint">package 1–3 累计有效覆盖相比上期怎么变了，主要原因是什么？</textarea>
+        <p class="hint" id="questionHint">本地黄金演示仅支持该示例问题；按 Ctrl + Enter 开始问数。</p>
+        <div class="actions">
+          <button class="btn btn-primary" id="runQuery" type="button">开始问数</button>
+          <button class="btn btn-secondary" id="fillGolden" type="button">填入黄金问题</button>
+          <button class="btn btn-quiet" id="runClarification" type="button">体验“月”口径澄清</button>
+        </div>
+        <div class="examples" aria-label="示例">
+          <button class="chip" id="exampleCoverage" type="button">覆盖变化</button>
+          <button class="chip" id="exampleMonth" type="button">“月”的两种含义</button>
+        </div>
+        <div class="status-line" id="statusLine" role="status" aria-live="polite">可以开始提问。</div>
+      </section>
+
+      <section class="card result-card" aria-labelledby="resultTitle">
+        <div class="result-header">
+          <h3 id="resultTitle">回答与依据</h3>
+          <span class="source-badge">PostGIS · 演示数据</span>
+        </div>
+
+        <div class="empty" id="emptyState">
+          <div class="empty-icon" aria-hidden="true">⌕</div>
+          <h4>等待你的问题</h4>
+          <p>点击“开始问数”查看覆盖指标、原因与口径证据。</p>
+        </div>
+
+        <div class="loading" id="loadingState" hidden>
+          <div class="spinner" aria-hidden="true"></div>
+          <p>正在执行语义解析、空间计算与数字核对…</p>
+        </div>
+
+        <div class="error-box" id="errorState" hidden role="alert">
+          <strong>本次未能完成问数</strong>
+          <p id="errorText"></p>
+        </div>
+
+        <div id="resultContent" hidden>
+          <div class="metrics" aria-label="覆盖指标">
+            <div class="metric"><div class="metric-label">商业星</div><div class="metric-value" id="metricComm">—</div></div>
+            <div class="metric"><div class="metric-label">公益星</div><div class="metric-value" id="metricPub">—</div></div>
+            <div class="metric metric-total"><div class="metric-label">合计并集</div><div class="metric-value" id="metricTotal">—</div></div>
+            <div class="metric"><div class="metric-label">重叠面积</div><div class="metric-value" id="metricOverlap">—</div></div>
+          </div>
+          <div class="conclusion"><p id="conclusionText"></p></div>
+
+          <div class="section">
+            <h4>主要原因</h4>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>原因</th><th class="number">面积</th><th>证据</th></tr></thead>
+                <tbody id="reasonRows"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="section">
+            <h4>口径与溯源</h4>
+            <div class="meta">
+              <div class="meta-item"><div class="meta-label">口径版本</div><div class="meta-value" id="specVersion">—</div></div>
+              <div class="meta-item"><div class="meta-label">几何版本</div><div class="meta-value" id="geometryVersion">—</div></div>
+              <div class="meta-item"><div class="meta-label">数据截止时间</div><div class="meta-value" id="asOf">—</div></div>
+              <div class="meta-item"><div class="meta-label">对比形态</div><div class="meta-value" id="comparisonForm">—</div></div>
+              <div class="meta-item"><div class="meta-label">残差</div><div class="meta-value" id="residualArea">—</div></div>
+              <div class="meta-item"><div class="meta-label">碎屑面积</div><div class="meta-value" id="sliverArea">—</div></div>
+              <div class="meta-item" style="grid-column: 1 / -1"><div class="meta-label">证据 ID</div><div class="meta-value" id="evidenceIds">—</div></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="clarificationContent" hidden>
+          <div class="section" style="margin-top: 0">
+            <h4>“月”有多个业务含义，需要先确认</h4>
+            <p class="hint">系统不会静默选择一个口径。请点击一个候选含义查看确认提示；本演示不会继续查数。</p>
+            <div class="candidate-list" id="candidateList"></div>
+            <div class="selection-note" id="selectionNote" role="status"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="footer">数据来自本地 FastAPI 接口 · 不连接真实业务库 · 不保存查询结果</footer>
+  </main>
+
+  <script>
+    const GOLDEN_QUESTION = "package 1–3 累计有效覆盖相比上期怎么变了，主要原因是什么？";
+    const byId = (id) => document.getElementById(id);
+    const viewIds = ["emptyState", "loadingState", "errorState", "resultContent", "clarificationContent"];
+
+    function showOnly(id) {
+      viewIds.forEach((viewId) => { byId(viewId).hidden = viewId !== id; });
+    }
+
+    function setBusy(busy) {
+      byId("runQuery").disabled = busy;
+      byId("runClarification").disabled = busy;
+      byId("fillGolden").disabled = busy;
+    }
+
+    function formatArea(value) {
+      return `${Number(value).toFixed(4)} km²`;
+    }
+
+    function showError(message) {
+      byId("errorText").textContent = message;
+      showOnly("errorState");
+    }
+
+    function renderAnswer(data) {
+      byId("metricComm").textContent = formatArea(data.comm_area_km2);
+      byId("metricPub").textContent = formatArea(data.pub_area_km2);
+      byId("metricTotal").textContent = formatArea(data.total_area_km2);
+      byId("metricOverlap").textContent = formatArea(data.overlap_area_km2);
+      byId("conclusionText").textContent = data.conclusion;
+      byId("specVersion").textContent = data.spec_version;
+      byId("geometryVersion").textContent = data.geometry_version;
+      byId("asOf").textContent = data.as_of;
+      byId("comparisonForm").textContent = data.comparison_form;
+      byId("residualArea").textContent = formatArea(data.residual_km2);
+      byId("sliverArea").textContent = formatArea(data.sliver_area_km2);
+      byId("evidenceIds").textContent = data.evidence_ids.join("、");
+
+      const rows = byId("reasonRows");
+      rows.replaceChildren();
+      data.reason_buckets.forEach((bucket) => {
+        const row = document.createElement("tr");
+        const category = document.createElement("td");
+        category.textContent = bucket.category;
+        const area = document.createElement("td");
+        area.className = "number";
+        area.textContent = formatArea(bucket.area_km2);
+        const evidence = document.createElement("td");
+        evidence.textContent = bucket.evidence_ids.join("、");
+        row.append(category, area, evidence);
+        rows.append(row);
+      });
+      showOnly("resultContent");
+    }
+
+    async function runQuery() {
+      const question = byId("questionInput").value.trim();
+      if (!question) {
+        showError("请先输入业务问题。");
+        return;
+      }
+      setBusy(true);
+      byId("statusLine").textContent = "正在问数…";
+      showOnly("loadingState");
+      try {
+        const response = await fetch("/demo/coverage-comparison", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || `服务返回 ${response.status}`);
+        renderAnswer(data);
+        byId("statusLine").textContent = "问数完成，结果已核对。";
+      } catch (error) {
+        showError(error.message || "服务暂时不可用，请稍后重试。");
+        byId("statusLine").textContent = "本次未完成，未返回猜测结果。";
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function runClarification() {
+      setBusy(true);
+      byId("statusLine").textContent = "正在解析“月”的候选含义…";
+      showOnly("loadingState");
+      try {
+        const response = await fetch("/demo/clarification?term=%E6%9C%88");
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || `服务返回 ${response.status}`);
+        const list = byId("candidateList");
+        list.replaceChildren();
+        byId("selectionNote").textContent = "";
+        data.clarification_card.candidates.forEach((candidate) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "candidate";
+          const title = document.createElement("strong");
+          title.textContent = candidate.definition;
+          const iri = document.createElement("small");
+          iri.textContent = candidate.iri;
+          const stage = document.createElement("small");
+          stage.textContent = `业务阶段：${candidate.stage}`;
+          button.append(title, iri, stage);
+          button.addEventListener("click", () => {
+            byId("selectionNote").textContent = `已选择“${candidate.definition}”。演示在此停止，不继续查数。`;
+          });
+          list.append(button);
+        });
+        showOnly("clarificationContent");
+        byId("statusLine").textContent = "发现歧义，未执行数据库查询。";
+      } catch (error) {
+        showError(error.message || "澄清服务暂时不可用。");
+        byId("statusLine").textContent = "澄清服务调用失败。";
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    byId("runQuery").addEventListener("click", runQuery);
+    byId("runClarification").addEventListener("click", runClarification);
+    byId("fillGolden").addEventListener("click", () => {
+      byId("questionInput").value = GOLDEN_QUESTION;
+      byId("questionInput").focus();
+    });
+    byId("exampleCoverage").addEventListener("click", runQuery);
+    byId("exampleMonth").addEventListener("click", runClarification);
+    byId("questionInput").addEventListener("keydown", (event) => {
+      if (event.ctrlKey && event.key === "Enter") runQuery();
+    });
+  </script>
+</body>
+</html>

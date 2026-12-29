@@ -22,6 +22,9 @@ test = [
     "uvicorn>=0.58,<1",
     "httpx>=0.29,<1",
 ]
+ui = [
+    "playwright>=1.66,<2",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]

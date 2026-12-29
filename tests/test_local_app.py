@@ -6,6 +6,16 @@ from tests.local_app import GOLDEN_QUESTION, app
 client = TestClient(app)
 
 
+def test_index_serves_independent_interactive_frontend():
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "智能问数" in response.text
+    assert "questionInput" in response.text
+    assert "runQuery" in response.text
+    assert "runClarification" in response.text
+
+
 def test_health_is_public_and_has_no_db_dependency():
     response = client.get("/health")
     assert response.status_code == 200

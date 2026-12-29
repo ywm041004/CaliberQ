@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
 from psycopg import sql
 from pydantic import BaseModel
 
@@ -145,14 +146,9 @@ def demo_context():
             connection.close()
 
 
-@app.get("/")
+@app.get("/", response_class=HTMLResponse)
 def index():
-    return {
-        "service": "CaliberQ M0 local demo",
-        "health": "/health",
-        "golden_demo": "/demo/coverage-comparison",
-        "clarification_demo": "/demo/clarification?term=月",
-    }
+    return (ROOT / "tests/static/index.html").read_text(encoding="utf-8")
 
 
 @app.get("/health")
