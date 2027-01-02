@@ -125,7 +125,7 @@
 **Interfaces:**
 - Produces: `assert_read_only_select(sql: str, max_limit: int = 1000) -> Select`；`reconcile_four_values(comm, pub, overlap, total, tolerance=Decimal("0.000001")) -> None`；`NumericChecker.check(text: str, evidence: NumericEvidence) -> CheckResult`。
 
-- [ ] **Step 1: 写失败测试**：`SELECT 1` 通过；`DROP TABLE`、`SELECT ... INTO`、多语句、无 LIMIT 均拒绝；`comm=50,pub=40,overlap=20,total=70` 通过勾稽；正文“合计 999 km²”在结果只有 70 时必须产生 violation 并移除该句。
+- [ ] **Step 1: 写失败测试**：`SELECT 1 LIMIT 1` 通过；`DROP TABLE`、`SELECT ... INTO`、多语句、无 LIMIT 均拒绝；`comm=50,pub=40,overlap=20,total=70` 通过勾稽；正文“合计 999 km²”在结果只有 70 时必须产生 violation 并移除该句。
 - [ ] **Step 2: 运行确认 RED。**
 - [ ] **Step 3: 实现 AST 白名单与数字抽取比对**：派生数仅允许 `ratio/difference/percent/round/unit_conversion`，单位统一 km²，中文数词先归一化；数据库文本只作为不可信值，不进指令或 SQL。
 - [ ] **Step 4: 重跑测试，确认 GREEN。**
